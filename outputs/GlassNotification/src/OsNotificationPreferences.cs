@@ -19,7 +19,7 @@ public sealed class WindowsNotificationPreferenceStore : INotificationPreference
  public void Write(string key,string name,int? value){
   OsNotificationPreferences.Validate(key,name);
   if(!value.HasValue){using(var entry=Registry.CurrentUser.OpenSubKey(Root+(key.Length==0?"":"\\"+key),true)){if(entry!=null)entry.DeleteValue(name,false);}return;}
-  using(var entry=Registry.CurrentUser.CreateSubKey(Root+(key.Length==0?"":"\\"+key))){entry.SetValue(name,value.Value,RegistryValueKind.DWord);entry.Flush();}
+  using(var entry=Registry.CurrentUser.CreateSubKey(Root+(key.Length==0?"":"\\"+key))){entry.SetValue(name,value.Value,RegistryValueKind.DWord);}
  }
 }
 public sealed class OsPreferenceChange {public string Key {get;set;}public string Name {get;set;}public bool Exists {get;set;}public int Original {get;set;}}

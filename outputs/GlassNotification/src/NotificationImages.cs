@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Xml;
 namespace Glass {
 internal sealed class ToastImageRef {public string Placement;public string Source;public bool CropCircle;}
+internal sealed class ToastLaunchInfo {public string Launch;public string ActivationType;public string ProtocolTargetPfn;}
 internal interface INotificationPayloadSource {
  bool IsAvailable {get;}
  // Returns the toast XML for a notification, or null when Windows has not stored it (yet).
@@ -113,7 +114,12 @@ internal sealed class NotificationImageResolver {
   if(notification==null||!payloads.IsAvailable)return true;
   NotificationResourceCache.EnsureDefaultWatcher();
   string xml=payloads.FindPayload(notification.Id);if(xml==null)return false;
-  string launch=ParseLaunch(xml);if(!string.IsNullOrEmpty(launch))notification.LaunchArguments=launch;
+  var launchInfo=ParseLaunchInfo(xml);
+  if(launchInfo!=null){
+   if(!string.IsNullOrEmpty(launchInfo.Launch))notification.LaunchArguments=launchInfo.Launch;
+   if(!string.IsNullOrEmpty(launchInfo.ActivationType))notification.ActivationType=launchInfo.ActivationType;
+   if(!string.IsNullOrEmpty(launchInfo.ProtocolTargetPfn))notification.ProtocolTargetPfn=launchInfo.ProtocolTargetPfn;
+  }
   ToastImageRef logo=null,hero=null,inline=null;
   foreach(var image in ParseImages(xml)){
    string placement=image.Placement??"";
@@ -130,17 +136,49 @@ internal sealed class NotificationImageResolver {
  }
  static BitmapSource LoadFrom(string source,int maximumSide){string path=ResolveLocalPath(source);return path==null?null:Load(path,maximumSide);}
  internal static string ParseLaunch(string xml){
+  var info=ParseLaunchInfo(xml);
+  return info==null?null:info.Launch;
+ }
+ internal static ToastLaunchInfo ParseLaunchInfo(string xml){
   if(string.IsNullOrEmpty(xml))return null;
   var settings=new XmlReaderSettings {DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=262144,IgnoreComments=true};
+  ToastLaunchInfo toastInfo=null;
+  ToastLaunchInfo actionFallback=null;
   try{
-   using(var reader=XmlReader.Create(new StringReader(xml),settings))
-    while(reader.Read())
-     if(reader.NodeType==XmlNodeType.Element&&string.Equals(reader.LocalName,"toast",StringComparison.OrdinalIgnoreCase)){
+   using(var reader=XmlReader.Create(new StringReader(xml),settings)){
+    while(reader.Read()){
+     if(reader.NodeType!=XmlNodeType.Element)continue;
+     if(toastInfo==null&&string.Equals(reader.LocalName,"toast",StringComparison.OrdinalIgnoreCase)){
       string launch=reader.GetAttribute("launch");
-      return string.IsNullOrWhiteSpace(launch)?null:launch.Trim();
+      string activationType=reader.GetAttribute("activationType");
+      string targetPfn=reader.GetAttribute("protocolActivationTargetApplicationPFN");
+      toastInfo=new ToastLaunchInfo {
+       Launch=string.IsNullOrWhiteSpace(launch)?null:launch.Trim(),
+       ActivationType=string.IsNullOrWhiteSpace(activationType)?null:activationType.Trim(),
+       ProtocolTargetPfn=string.IsNullOrWhiteSpace(targetPfn)?null:targetPfn.Trim()
+      };
+      if(!string.IsNullOrEmpty(toastInfo.Launch))return toastInfo;
+     }else if(actionFallback==null&&string.Equals(reader.LocalName,"action",StringComparison.OrdinalIgnoreCase)){
+      string actType=reader.GetAttribute("activationType");
+      string actTrim=string.IsNullOrWhiteSpace(actType)?null:actType.Trim();
+      if(string.Equals(actTrim,"background",StringComparison.OrdinalIgnoreCase)||string.Equals(actTrim,"system",StringComparison.OrdinalIgnoreCase))continue;
+      if(!string.IsNullOrWhiteSpace(reader.GetAttribute("hint-inputId")))continue;
+      string args=reader.GetAttribute("arguments");
+      if(string.IsNullOrWhiteSpace(args))continue;
+      string targetPfn=reader.GetAttribute("protocolActivationTargetApplicationPFN");
+      actionFallback=new ToastLaunchInfo {
+       Launch=args.Trim(),
+       ActivationType=actTrim,
+       ProtocolTargetPfn=string.IsNullOrWhiteSpace(targetPfn)?null:targetPfn.Trim()
+      };
+      if(toastInfo!=null)return actionFallback;
      }
+    }
+   }
   }catch(XmlException){}
-  return null;
+  if(toastInfo!=null&&!string.IsNullOrEmpty(toastInfo.Launch))return toastInfo;
+  if(actionFallback!=null)return actionFallback;
+  return toastInfo;
  }
  internal static List<ToastImageRef> ParseImages(string xml){
   var result=new List<ToastImageRef>();if(string.IsNullOrEmpty(xml))return result;

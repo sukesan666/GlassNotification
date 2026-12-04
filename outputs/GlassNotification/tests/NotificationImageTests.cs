@@ -37,6 +37,26 @@ public static partial class Tests {
   Check(fallbackActivator.Activate(new SystemNotification {SenderId="Chrome",LaunchArguments="0|0|Default|Chrome|0|https://x.com/|id2"})&&procFile==@"C:\Program Files\Google\Chrome\Application\chrome.exe"&&procArgs=="--profile-directory=\"Default\" \"https://x.com/\"","notification activator falls back to launching chrome.exe with profile and origin URL when COM activation is unavailable");
   procFile=null;procArgs=null;
   Check(fallbackActivator.Activate(new SystemNotification {SenderId="Chrome",Body="配信が始まりました https://www.twitch.tv/example をチェック"})&&procFile==@"C:\Program Files\Google\Chrome\Application\chrome.exe"&&procArgs=="\"https://www.twitch.tv/example\"","notification activator opens URL found in body when toast has no launch payload");
+  Check(ChromeNotificationActivator.IsChromeSender("Chrome")&&ChromeNotificationActivator.IsChromeSender("Chromium")&&!ChromeNotificationActivator.IsChromeSender("com.squirrel.Discord.Discord"),"Chrome sender detection distinguishes Chrome from other apps");
+  var discordNames=ChromeNotificationActivator.CandidateExecutableNames("com.squirrel.Discord.Discord","Discord");
+  Check(Array.IndexOf(discordNames,"Discord")>=0,"Squirrel sender IDs extract executable base name for fast window matching");
+  var slackNames=ChromeNotificationActivator.CandidateExecutableNames("Slack.exe","Slack");
+  Check(slackNames.Length==1&&slackNames[0]=="Slack","executable candidates strip .exe suffix and deduplicate");
+  var protoInfo=NotificationImageResolver.ParseLaunchInfo("<toast activationType='protocol' launch='obsidian://open?vault=main' protocolActivationTargetApplicationPFN='Obsidian.PFN'><visual/></toast>");
+  Check(protoInfo!=null&&protoInfo.Launch=="obsidian://open?vault=main"&&protoInfo.ActivationType=="protocol"&&protoInfo.ProtocolTargetPfn=="Obsidian.PFN","ParseLaunchInfo extracts protocol launch, activationType and target PFN");
+  var actionInfo=NotificationImageResolver.ParseLaunchInfo("<toast><visual/><actions><action content='Silent' activationType='background' arguments='bg'/><action content='Open' activationType='protocol' arguments='line://msg/text/hello'/></actions></toast>");
+  Check(actionInfo!=null&&actionInfo.Launch=="line://msg/text/hello"&&actionInfo.ActivationType=="protocol","ParseLaunchInfo skips background actions and falls back to the first foreground/protocol action");
+  Check(ChromeNotificationActivator.IsSafeProtocolScheme("obsidian",true)&&ChromeNotificationActivator.IsSafeProtocolScheme("line",true)&&ChromeNotificationActivator.IsSafeProtocolScheme("steam",true),"explicit protocol activation allows custom application URI schemes");
+  Check(!ChromeNotificationActivator.IsSafeProtocolScheme("file",true)&&!ChromeNotificationActivator.IsSafeProtocolScheme("javascript",true)&&!ChromeNotificationActivator.IsSafeProtocolScheme("ms-msdt",true)&&!ChromeNotificationActivator.IsSafeProtocolScheme("search-ms",true),"protocol activation blocks dangerous local and script URI schemes");
+  string onDemandLaunch=null;
+  var onDemandPayload=new ImagePayloadFixture {Xml="<toast launch='0|0|Default|Chrome|0|https://www.youtube.com/|on-demand-1'><visual/></toast>"};
+  var onDemandActivator=new ChromeNotificationActivator(
+   delegate(string sender,string launch){onDemandLaunch=launch;return true;},
+   delegate{return false;},
+   delegate{return null;},
+   onDemandPayload);
+  var lateNotice=new SystemNotification {Id=42,SenderId="Chrome"};
+  Check(onDemandActivator.Activate(lateNotice)&&onDemandLaunch=="0|0|Default|Chrome|0|https://www.youtube.com/|on-demand-1"&&lateNotice.LaunchArguments==onDemandLaunch,"activator recovers missing launch arguments on demand from the payload database when clicked early");
   // A Chrome image may disappear while its notification waits behind an earlier card.
   File.WriteAllBytes(path,Convert.FromBase64String(TestIcon(60,100,180)));
   fixture.Xml="<toast launch='0|2|Default|Chrome|0|chrome-extension://ext/|notif1'><visual><binding><image placement='hero' src='"+path+"'/></binding></visual></toast>";

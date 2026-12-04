@@ -33,6 +33,7 @@ public sealed class ControlWindow : Window {
  readonly NotificationHistory notificationHistory;readonly ListBox historyList;readonly Button openHistory,replayHistory,clearHistory;readonly TextBlock historyStatus;
  readonly INotificationActivator notificationActivator;
  MonitorInfo[] monitors;bool syncing,closed;long soundRequest;double appliedUiScale=100;Panel target;
+ SystemNotification lastActivatedNotification;DateTime lastActivatedTimeUtc;
  internal bool IsPaused {get;private set;}
  internal bool IsInTray {get;private set;}
  internal bool IsTrayIconVisible {get{return trayIcon.Visible;}}
@@ -207,7 +208,7 @@ public sealed class ControlWindow : Window {
   };
   StateChanged+=delegate {if(WindowState==WindowState.Minimized)MinimizeToTray();};
   Closed+=delegate {FlushPersist();closed=true;osNotifications.NotificationArrived-=RecordNotification;trayIcon.Visible=false;trayIcon.Dispose();trayApplicationIcon.Dispose();trayMenu.Dispose();osNotifications.Dispose();SystemEvents.DisplaySettingsChanged-=DisplayChanged;SystemEvents.UserPreferenceChanged-=UserPreferenceChanged;foreach(var c in cards){c.BackdropChanged-=BackdropChanged;c.DpiEnvironmentChanged-=DisplayChanged;}controller.Dispose();foreach(var c in cards)c.Close();};
-  SourceInitialized+=delegate {ApplyTheme();};
+  SourceInitialized+=delegate {ApplyTheme();var hwndSource=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);if(hwndSource!=null)hwndSource.AddHook(WindowHook);};
   SystemEvents.DisplaySettingsChanged+=DisplayChanged;
   SystemEvents.UserPreferenceChanged+=UserPreferenceChanged;
   IsVisibleChanged+=delegate {
@@ -286,20 +287,40 @@ public sealed class ControlWindow : Window {
  }
  void CardClicked(NotificationWindow clickedCard,SystemNotification notification){
   if(closed)return;
-  controller.DismissCard(clickedCard);
-  if(notification!=null)ActivateNotification(notification);
+  controller.DismissCard(clickedCard,true);
+  if(notification==null)return;
+  if(ReferenceEquals(notification,lastActivatedNotification)&&(DateTime.UtcNow-lastActivatedTimeUtc).TotalSeconds<2.0)return;
+  lastActivatedNotification=notification;lastActivatedTimeUtc=DateTime.UtcNow;
+  ChromeNotificationActivator.PrepareForegroundActivation();
+  ActivateNotification(notification);
  }
  void OpenSelectedNotification(){
   var notification=historyList.SelectedItem as SystemNotification;if(notification==null)return;
   ActivateNotification(notification);
  }
+ static Task<bool> RunDedicatedActivation(Func<bool> work){
+  var tcs=new TaskCompletionSource<bool>();
+  var thread=new System.Threading.Thread(delegate(){
+   try{tcs.TrySetResult(work());}
+   catch(Exception ex){tcs.TrySetException(ex);}
+  }){IsBackground=true,Name="GlassNotificationActivator"};
+  thread.Start();
+  return tcs.Task;
+ }
+ IntPtr WindowHook(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled){
+  if(msg==0x8058&&!closed&&osNotifications!=null){handled=true;osNotifications.NotifyExternalChange();}
+  return IntPtr.Zero;
+ }
  async void ActivateNotification(SystemNotification notification){
   if(notification==null)return;
   ChromeNotificationActivator.PrepareForegroundActivation();
   bool opened=false;
-  try{opened=await Task.Run(delegate{return notificationActivator.Activate(notification);});}catch{}
+  try{opened=await RunDedicatedActivation(delegate{return notificationActivator.Activate(notification);});}catch{}
   if(closed)return;
-  if(opened)Report("通知元アプリを開きました。");
+  if(opened){
+   if(notification.Id!=0)osNotifications.RemoveFromActionCenter(notification.Id);
+   Report("通知元アプリを開きました。");
+  }
   else Report("通知を開くためのアプリが見つかりませんでした。");
  }
  void ReplaySelectedNotification(){

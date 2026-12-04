@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 namespace Glass {
 public static partial class Tests {
@@ -27,6 +28,18 @@ public static partial class Tests {
    Check(device.PresentCalls==uploads+1&&device.Width==500,"a burst of slider changes uploads only the final foreground size");
    settings.Width=480;card.Apply(settings,monitor);card.HideCard();Pump(50);
    Check(!card.IsVisible,"queued drawing does not reopen a hidden notification");
+   int clicks=0;
+   card.NotificationClicked+=delegate{clicks++;};
+   card.ShowCard();Pump(50);
+   card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonDownEvent,Source=card});
+   card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonUpEvent,Source=card});
+   Check(clicks==1,"pressing and releasing the card fires NotificationClicked only once instead of twice");
+   card.HideCard();card.ShowCard();Pump(50);
+   card.FadeOut(delegate{});
+   card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonDownEvent,Source=card});
+   card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonUpEvent,Source=card});
+   Check(clicks==1,"mouse clicks arriving during fade-out do not re-trigger NotificationClicked");
+   Pump(400);
   }finally{card.Close();}
  }
 }

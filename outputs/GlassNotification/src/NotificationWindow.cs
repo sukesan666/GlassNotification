@@ -34,6 +34,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  double stackOffsetDip;
  bool highContrastEnabled;
  double measuredMinimumHeight;
+ bool clickHandled;
  public double CardHeightDip {get{return Height>0?Height:(settings==null?88:settings.Height);}}
  public double StackOffsetDip {get{return stackOffsetDip;}}
  public Rect TargetPixels {get{return pixels;}}
@@ -60,8 +61,9 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
   body=new NotificationTextBlock {Text="ちょっと気分のいい通知を、ここに。",Foreground=new SolidColorBrush(Color.FromRgb(67,78,93)),TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis};
   text.Children.Add(appName);text.Children.Add(title);text.Children.Add(body);grid.Children.Add(text);
   thumbnail=new Image {Width=56,Height=56,Margin=new Thickness(10,0,0,0),Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};Grid.SetColumn(thumbnail,2);grid.Children.Add(thumbnail);surface.Child=grid;Content=surface;
-  MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;RaiseClicked();}};
-  MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled)RaiseClicked();};
+  PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;OnMouseClickInput();};
+  MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;OnMouseClickInput();};
+  MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;OnMouseClickInput();};
   SourceInitialized+=delegate {
    handle=new WindowInteropHelper(this).Handle; NativeWindow.NonActivating(handle);
    source=HwndSource.FromHwnd(handle);
@@ -71,14 +73,16 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
   backdrop.Changed+=delegate {ApplyCorners();QueueContentRefresh();if(BackdropChanged!=null)BackdropChanged(this,EventArgs.Empty);};
  }
  internal void RaiseClicked(){if(NotificationClicked!=null)NotificationClicked(currentNotification);}
+ void OnMouseClickInput(){if(clickHandled)return;clickHandled=true;RaiseClicked();}
  void RefreshSurfaceContent(){
   if(contentRefresh!=null){contentRefresh.Abort();contentRefresh=null;}
   if(surface.Width>0&&surface.Height>0){surface.Measure(new Size(surface.Width,surface.Height));surface.Arrange(new Rect(0,0,surface.Width,surface.Height));}
   UpdateLayout();backdrop.PresentContent(surface);
   if(compositionSlide!=null){try{compositionSlide.Update(surface);}catch{FinishCompositionSlide();}}
  }
- public void SetSampleText(string value) {FlushDeferred();currentNotification=null;body.Text=value;if(IsVisible)RefreshSurfaceContent();}
+ public void SetSampleText(string value) {FlushDeferred();clickHandled=false;currentNotification=null;body.Text=value;if(IsVisible)RefreshSurfaceContent();}
  public void SetNotification(SystemNotification value){
+  clickHandled=false;
   currentNotification=value;
   appName.Text=value==null?"メッセージ":value.App;title.Text=value==null?"デザインの時間":value.Title;body.Text=value==null?"ちょっと気分のいい通知を、ここに。":value.Body;
   thumbnail.Source=value==null?null:(value.ContentImage??value.LogoImage??value.AppIcon);thumbnail.Visibility=thumbnail.Source==null?Visibility.Collapsed:Visibility.Visible;
@@ -186,12 +190,17 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  }
  void ApplyImageCrop(){double radius=thumbnail.Width/2;thumbnail.Clip=circleImage?new EllipseGeometry(new Point(radius,radius),radius,radius):null;thumbnail.Stretch=circleImage?Stretch.UniformToFill:Stretch.Uniform;}
  IntPtr Hook(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled) {
-  if(msg==0x21) {handled=true;return new IntPtr(3);} // MA_NOACTIVATE
+  if(msg==0x21) { // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+   int mouseMsg=(int)((l.ToInt64()>>16)&0xFFFF);
+   if(mouseMsg==0x0201||mouseMsg==0x0203||mouseMsg==0x00A1)OnMouseClickInput();
+   handled=true;return new IntPtr(3);
+  }
+  if(msg==0x0201||msg==0x0203||msg==0x00A1||msg==0x0246){OnMouseClickInput();return IntPtr.Zero;}
   if(msg==0x2e0&&DpiEnvironmentChanged!=null)DpiEnvironmentChanged(this,EventArgs.Empty);
   if(msg==0x8051)backdrop.CheckGraphicsDevice();
   if(msg==0x8056){handled=true;CompositionAnimationCompleted(w.ToInt64());return IntPtr.Zero;}
   if(msg==0x8055&&compositionSlide!=null){handled=true;FinishCompositionSlide();return IntPtr.Zero;}
-  if(msg==0x8053&&compositionSlide!=null){handled=true;RaiseClicked();return IntPtr.Zero;}
+  if(msg==0x8053&&compositionSlide!=null){handled=true;OnMouseClickInput();return IntPtr.Zero;}
   return IntPtr.Zero;
  }
  void ApplyBackdrop() {
@@ -217,6 +226,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  }
  public void ShowStaticCard() {
   FlushDeferred();
+  clickHandled=false;
   bool wasVisible=IsVisible;StopAnimation();surface.Opacity=1;
   if(!wasVisible){
    new WindowInteropHelper(this).EnsureHandle();
@@ -227,6 +237,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  }
  public void ShowCard() {
   FlushDeferred();
+  clickHandled=false;
   bool wasVisible=IsVisible;StopAnimation();surface.Opacity=1;
   if(!wasVisible) {new WindowInteropHelper(this).EnsureHandle();NativeWindow.Place(handle,SlidePosition(pixels,AnimationScreen(),IsLeftCorner(),0,true,16*monitor.DpiScale));Show();NativeWindow.Alpha(handle,1);ApplyBackdrop();backdrop.Refresh();RefreshSurfaceContent();Animate(true,null);} else {
    Place();
@@ -237,8 +248,8 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
    backdrop.SetContentOpacity(1);
   }
  }
- public void HideCard() {StopAnimation();surface.Opacity=1;if(handle!=IntPtr.Zero)NativeWindow.Alpha(handle,1);Hide();}
- public void FadeOut(Action completed) {StopAnimation();Animate(false,completed);}
+ public void HideCard() {clickHandled=false;StopAnimation();surface.Opacity=1;if(handle!=IntPtr.Zero)NativeWindow.Alpha(handle,1);Hide();}
+ public void FadeOut(Action completed) {clickHandled=true;StopAnimation();Animate(false,completed);}
  void Animate(bool entering,Action completed) {
   double seconds=entering?EntryDurationSeconds:ExitDurationSeconds;
   surface.Opacity=1;backdrop.SetContentOpacity(1);
@@ -274,11 +285,13 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
    var watch=System.Diagnostics.Stopwatch.StartNew();double duration=entering?320.0:220.0;
    Rect startRect=entering?pixels:exitStart;
    bool finished=false;
+   int lastX=int.MinValue,lastY=int.MinValue;
    Action frame=delegate {
     if(finished)return;
     double t=Math.Min(1,watch.Elapsed.TotalMilliseconds/duration);
     var pos=SlidePosition(startRect,AnimationScreen(),IsLeftCorner(),t,entering,16*monitor.DpiScale);
-    NativeWindow.SlideMove(handle,(int)Math.Round(pos.X),(int)Math.Round(pos.Y));
+    int nextX=(int)Math.Round(pos.X),nextY=(int)Math.Round(pos.Y);
+    if(nextX!=lastX||nextY!=lastY){lastX=nextX;lastY=nextY;NativeWindow.SlideMove(handle,nextX,nextY);}
     if(t>=1) {
      finished=true;
      StopAnimation();

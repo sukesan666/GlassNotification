@@ -6,7 +6,11 @@ namespace Glass {
 public sealed class SystemNotificationSource : IDisposable {
  IntPtr context;bool disposed;
  readonly NotificationAppIcons icons=new NotificationAppIcons();
- readonly NotificationImageCapture images=new NotificationImageCapture(new NotificationImageResolver(new WpnDatabasePayloadSource()));
+ readonly NotificationImageCapture images;
+ internal event Action ImagesReady;
+ public SystemNotificationSource(){
+  images=new NotificationImageCapture(new NotificationImageResolver(new WpnDatabasePayloadSource()),delegate{var h=ImagesReady;if(h!=null)h();});
+ }
  internal void CaptureImages(IEnumerable<SystemNotification> arriving,IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Begin(arriving,pending,waiting);}
  internal void RetainImages(IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Retain(pending,waiting);}
  internal bool TryAttachImages(SystemNotification notification){
@@ -17,6 +21,8 @@ public sealed class SystemNotificationSource : IDisposable {
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsAccess(IntPtr context,int request,out int status);
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsRead(IntPtr context,out int ready,out IntPtr json);
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsDestroy(IntPtr context);
+ [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsRemove(IntPtr context,uint id);
+ [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsSubscribe(IntPtr context,IntPtr hwnd,uint message);
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsSendTest();
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsPackageInfo(out IntPtr text);
  [DllImport("GlassNotifications.dll",CallingConvention=CallingConvention.StdCall)]static extern int NotificationsRegisteredAppId(out IntPtr text);
@@ -44,6 +50,8 @@ public sealed class SystemNotificationSource : IDisposable {
  }
  static string Trim(string value,int limit){value=value??"";return value.Length<=limit?value:value.Substring(0,limit);}
  public static void SendTest(){Marshal.ThrowExceptionForHR(NotificationsSendTest());}
+ public void RemoveNotification(uint id){if(disposed||id==0||context==IntPtr.Zero)return;try{NotificationsRemove(context,id);}catch{}}
+ public void Subscribe(IntPtr hwnd,uint message){if(disposed||hwnd==IntPtr.Zero)return;try{Open();NotificationsSubscribe(context,hwnd,message);}catch{}}
  public void Reset(){if(disposed)return;if(context!=IntPtr.Zero){NotificationsDestroy(context);context=IntPtr.Zero;}}
  public void Dispose(){if(disposed)return;disposed=true;images.Dispose();if(context!=IntPtr.Zero){NotificationsDestroy(context);context=IntPtr.Zero;}}
  sealed class NativeSnapshot {public List<NativeNotice> Notifications {get;set;}public Dictionary<string,string> Icons {get;set;}public List<string> IconKeys {get;set;}}

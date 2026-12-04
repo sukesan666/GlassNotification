@@ -265,25 +265,27 @@ public sealed class NotificationController : IDisposable {
   });
  }
  public void PreviewSound(){if(!disposed&&!IsPaused&&Settings.SoundKind!=SoundKind.None)sound.Play(Settings,report);}
- public void DismissCard(INotificationView target){
+ public void DismissCard(INotificationView target){DismissCard(target,false);}
+ public void DismissCard(INotificationView target,bool immediate){
   if(disposed||target==null)return;
   for(int i=0;i<slots.Length;i++){
    var slot=slots[i];
    if(ReferenceEquals(slot.View,target)){
     slot.CancelDeadline();
-    sound.Stop();
-    if(Mode==OperationMode.Settings){
+    if(immediate||Mode==OperationMode.Settings){
      activeSlots.Remove(slot);
      slot.Notification=null;slot.IsSample=false;slot.IsPreview=false;
      slot.View.HideCard();
      UpdateStackLayout();
+     sound.Stop();
      return;
     }
+    sound.Stop();
+    slot.Notification=null;slot.IsSample=false;slot.IsPreview=false;
     long fadeGen=slot.Generation;
     slot.View.FadeOut(delegate {
      if(!disposed&&fadeGen==slot.Generation){
       activeSlots.Remove(slot);
-      slot.Notification=null;slot.IsSample=false;slot.IsPreview=false;
       UpdateStackLayout();
      }
     });

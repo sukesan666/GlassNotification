@@ -9,6 +9,8 @@ public sealed class SystemNotification {
  public System.Windows.Media.Imaging.BitmapSource LogoImage {get;set;}public bool LogoCircle {get;set;}
  public System.Windows.Media.Imaging.BitmapSource ContentImage {get;set;}
  public string LaunchArguments {get;set;}
+  public string ActivationType {get;set;}
+  public string ProtocolTargetPfn {get;set;}
 }
 public sealed class NotificationFeed {
  readonly int capacity;readonly Queue<SystemNotification> pending=new Queue<SystemNotification>();HashSet<uint> known=new HashSet<uint>();bool baselined;

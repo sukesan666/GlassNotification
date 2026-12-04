@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <algorithm>
 using namespace winrt;
 using namespace Windows::UI::Notifications;
@@ -38,7 +39,10 @@ struct AppLogo {
  }catch(...){done=true;Close();return false;}}
  void Timeout(){if(!done){done=true;Close();}}
 };
+struct CachedNotice {std::wstring appId;hstring appName;hstring title;std::wstring body;double ticks{};bool valid{};};
 struct ListenerContext {
+ std::map<uint32_t,CachedNotice> notices;
+ std::map<uint32_t,std::pair<int64_t,Windows::ApplicationModel::AppInfo>> sourceCache;
  DWORD thread=GetCurrentThreadId();
  UserNotificationListener listener{nullptr};
  IAsyncOperation<UserNotificationListenerAccessStatus> access{nullptr};
@@ -46,11 +50,20 @@ struct ListenerContext {
  Collections::IVectorView<UserNotification> snapshot{nullptr};ULONGLONG logoDeadline{};
  std::map<std::wstring,std::unique_ptr<AppLogo>> logos;
  std::wstring json;
+ winrt::event_token changedToken{};
+ bool subscribed{};
 };
 static void PrepareLogos(ListenerContext& c){
 
  std::vector<std::pair<int64_t,Windows::ApplicationModel::AppInfo>> sources;
- for(auto const& n:c.snapshot)try{sources.emplace_back(n.CreationTime().time_since_epoch().count(),n.AppInfo());}catch(hresult_error const&){}
+  std::set<uint32_t> liveIds;
+  for(auto const& n:c.snapshot)try{
+   uint32_t id=n.Id();liveIds.insert(id);
+   auto found=c.sourceCache.find(id);
+   if(found==c.sourceCache.end()){auto info=n.AppInfo();int64_t ticks=n.CreationTime().time_since_epoch().count();found=c.sourceCache.emplace(id,std::make_pair(ticks,info)).first;}
+   sources.emplace_back(found->second.first,found->second.second);
+  }catch(hresult_error const&){}
+  for(auto it=c.sourceCache.begin();it!=c.sourceCache.end();){if(liveIds.find(it->first)==liveIds.end())it=c.sourceCache.erase(it);else ++it;}
  std::stable_sort(sources.begin(),sources.end(),[](auto const& a,auto const& b){return a.first>b.first;});
  std::map<std::wstring,Windows::ApplicationModel::AppInfo> selected;
  for(auto const& entry:sources){try{if(!entry.second)continue;std::wstring id=entry.second.AppUserModelId().c_str();if(!id.empty()&&id.size()<=1024&&selected.size()<64)selected.emplace(id,entry.second);}catch(hresult_error const&){}}
@@ -87,17 +100,54 @@ API NotificationsRead(void* p,int* ready,const wchar_t** json){if(!ready||!json)
  JsonArray result,iconKeys;JsonObject icons;
  for(auto const& entry:c.logos)iconKeys.Append(JsonValue::CreateStringValue(entry.first));
  for(auto const& entry:c.logos)if(entry.second->done&&!entry.second->sent){icons.Insert(entry.first,JsonValue::CreateStringValue(entry.second->encoded));entry.second->sent=true;}
- for(auto const& n:c.snapshot){try{
-  auto app=n.AppInfo();if(!app)continue;auto display=app.DisplayInfo();hstring appName;if(display)appName=display.DisplayName();JsonObject item;item.Insert(L"Id",JsonValue::CreateNumberValue(n.Id()));item.Insert(L"App",JsonValue::CreateStringValue(appName));
-  item.Insert(L"AppId",JsonValue::CreateStringValue(app.AppUserModelId()));
-  auto binding=n.Notification().Visual().GetBinding(KnownNotificationBindings::ToastGeneric());hstring title;std::wstring body;
-  if(binding){auto text=binding.GetTextElements();for(uint32_t i=0;i<text.Size();i++){if(i==0)title=text.GetAt(i).Text();else{if(!body.empty())body+=L"\n";body+=text.GetAt(i).Text();}}}
-  item.Insert(L"Title",JsonValue::CreateStringValue(title));item.Insert(L"Body",JsonValue::CreateStringValue(body));
-  item.Insert(L"Ticks",JsonValue::CreateNumberValue(static_cast<double>(n.CreationTime().time_since_epoch().count())));result.Append(item);
- }catch(hresult_error const&){/* Item removed or unavailable during snapshot. */}}
+  std::set<uint32_t> readIds;
+  for(auto const& n:c.snapshot){try{
+   uint32_t id=n.Id();readIds.insert(id);
+   auto cached=c.notices.find(id);
+   if(cached==c.notices.end()){
+    CachedNotice fresh;
+    auto app=n.AppInfo();
+    if(app){
+     auto display=app.DisplayInfo();if(display)fresh.appName=display.DisplayName();
+     fresh.appId=app.AppUserModelId().c_str();
+     auto binding=n.Notification().Visual().GetBinding(KnownNotificationBindings::ToastGeneric());
+     if(binding){auto text=binding.GetTextElements();for(uint32_t i=0;i<text.Size();i++){if(i==0)fresh.title=text.GetAt(i).Text();else{if(!fresh.body.empty())fresh.body+=L"\n";fresh.body+=text.GetAt(i).Text();}}}
+     fresh.ticks=static_cast<double>(n.CreationTime().time_since_epoch().count());
+     fresh.valid=true;
+    }
+    cached=c.notices.emplace(id,std::move(fresh)).first;
+   }
+   auto const& notice=cached->second;if(!notice.valid)continue;
+   JsonObject item;item.Insert(L"Id",JsonValue::CreateNumberValue(id));item.Insert(L"App",JsonValue::CreateStringValue(notice.appName));
+   item.Insert(L"AppId",JsonValue::CreateStringValue(hstring(notice.appId)));
+   item.Insert(L"Title",JsonValue::CreateStringValue(notice.title));item.Insert(L"Body",JsonValue::CreateStringValue(hstring(notice.body)));
+   item.Insert(L"Ticks",JsonValue::CreateNumberValue(notice.ticks));result.Append(item);
+  }catch(hresult_error const&){/* Item removed or unavailable during snapshot. */}}
+  for(auto it=c.notices.begin();it!=c.notices.end();){if(readIds.find(it->first)==readIds.end())it=c.notices.erase(it);else ++it;}
  JsonObject root;root.Insert(L"Notifications",result);root.Insert(L"Icons",icons);root.Insert(L"IconKeys",iconKeys);c.json=root.Stringify();c.snapshot=nullptr;*json=c.json.c_str();*ready=1;return S_OK;
  }catch(...){try{ctx(p).read=nullptr;ctx(p).snapshot=nullptr;}catch(...){}return to_hresult();}}
-API NotificationsDestroy(void* p){try{auto& c=ctx(p);if(c.access)c.access.Cancel();if(c.read)c.read.Cancel();delete &c;return S_OK;}catch(...){return to_hresult();}}
+API NotificationsDestroy(void* p){try{auto& c=ctx(p);if(c.subscribed){try{c.listener.NotificationChanged(c.changedToken);}catch(...){}c.subscribed=false;}if(c.access)c.access.Cancel();if(c.read)c.read.Cancel();delete &c;return S_OK;}catch(...){return to_hresult();}}
+API NotificationsRemove(void* p,uint32_t id){try{
+ if(id==0)return S_OK;
+ auto& c=ctx(p);
+ if(c.listener.GetAccessStatus()==UserNotificationListenerAccessStatus::Allowed){
+  c.listener.RemoveNotification(id);
+ }
+ c.notices.erase(id);
+ c.sourceCache.erase(id);
+ return S_OK;
+}catch(...){return to_hresult();}}
+API NotificationsSubscribe(void* p,HWND hwnd,UINT message){try{
+ auto& c=ctx(p);
+ if(c.subscribed||!hwnd||!IsWindow(hwnd))return S_OK;
+ try{
+  c.changedToken=c.listener.NotificationChanged([hwnd,message](auto const&,auto const&) noexcept {
+   if(IsWindow(hwnd))PostMessageW(hwnd,message,0,0);
+  });
+  c.subscribed=true;
+ }catch(...){}
+ return S_OK;
+}catch(...){return to_hresult();}}
 API NotificationsSendTest(){try{
  Windows::Data::Xml::Dom::XmlDocument xml;xml.LoadXml(L"<toast><visual><binding template='ToastGeneric'><text>Glass OS連動テスト</text><text>Windowsから届いた通知です。</text></binding></visual><audio src='ms-winsoundevent:Notification.Default'/></toast>");
  // Exercise the same OS payload/image path as real notifications, using bundled local images.

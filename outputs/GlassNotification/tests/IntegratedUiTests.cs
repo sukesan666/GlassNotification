@@ -64,8 +64,9 @@ public static partial class Tests {
   Check(historyList.Items.Count==1&&openHistory!=null&&!openHistory.IsEnabled&&!replayHistory.IsEnabled,"new notification is retained and replay/open requires selection");
   historyList.SelectedIndex=0;Check(openHistory.IsEnabled&&replayHistory.IsEnabled,"selecting a history item enables open and replay");
   replayHistory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(((NotificationWindow)typeof(ControlWindow).GetField("card",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(window)).IsVisible,"replaying history displays the selected notification");
-  var clickWatch=System.Diagnostics.Stopwatch.StartNew();cardForTest(window).RaiseClicked();clickWatch.Stop();
-  Check(clickWatch.ElapsedMilliseconds<200,"slow Chrome activation must not block the card click handler");Pump(500);
+  var clickWatch=System.Diagnostics.Stopwatch.StartNew();var clickedCard=cardForTest(window);clickedCard.RaiseClicked();clickWatch.Stop();
+  Check(clickWatch.ElapsedMilliseconds<200,"slow Chrome activation must not block the card click handler");
+  Check(!clickedCard.IsVisible,"clicked card disappears at once, before the slow target-app activation finishes");Pump(500);
   Check(activatedNotifications.Count==1&&activatedNotifications[0].Id==900,"clicking a displayed notification card activates its Chrome notification target");
   openHistory.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(500);
   Check(activatedNotifications.Count==2&&activatedNotifications[1].Id==900,"clicking Open in Chrome activates the selected history notification");

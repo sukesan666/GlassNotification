@@ -202,7 +202,7 @@ static LRESULT CALLBACK SlideWindowProc(HWND hwnd,UINT message,WPARAM w,LPARAM l
  if(!slide)return DefWindowProcW(hwnd,message,w,l);
  if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
  if(message==WM_NCHITTEST){POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&p);return slide->PointOnCard(p)?HTCLIENT:HTTRANSPARENT;}
- if(message==WM_LBUTTONUP){
+ if(message==WM_LBUTTONDOWN){
   POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
   if(slide->PointOnCard(p))PostMessageW(slide->owner,WM_APP+0x53,0,MAKELPARAM(static_cast<short>(p.x-slide->X()),static_cast<short>(p.y)));
   return 0;

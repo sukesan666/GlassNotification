@@ -63,6 +63,9 @@ public static partial class Tests {
   Check(stackController.ActiveCardCount==2&&stackController.HasAvailableSlot&&v1.StackOffsetDip==0&&v2.StackOffsetDip==98,"when the first card fades out, remaining stacked cards shift toward the corner");
   stackController.ShowNotification(n4,false);
   Check(stackController.ActiveCardCount==3&&ReferenceEquals(v0.Notification,n4)&&v1.StackOffsetDip==0&&v2.StackOffsetDip==98&&v0.StackOffsetDip==196,"freed card slot is reused at the end of the stack for the next arriving notification");
+  int v1HidesBefore=v1.Hides,v1FadesBefore=v1.Fades;
+  stackController.DismissCard(v1,true);
+  Check(v1.Hides==v1HidesBefore+1&&v1.Fades==v1FadesBefore&&stackController.ActiveCardCount==2&&v2.StackOffsetDip==0&&v0.StackOffsetDip==98,"immediate card dismiss hides without fade-out and compacts remaining stacked cards right away");
   // Two-mode tests: Settings (stationary card) and Active
   int animatedShowsBefore=v0.Shows;int staticShowsBefore=v0.StaticShows;int jobsBefore=stackTimer.Jobs.Count;
   stackController.SetMode(OperationMode.Settings);

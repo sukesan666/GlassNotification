@@ -9,12 +9,13 @@ internal sealed class NotificationImageCapture : IDisposable {
  const int MaximumPending=32;
  sealed class Capture {
   public uint Id;public long Sequence;public DateTime Deadline,NextAttempt;public bool Done;
-  public BitmapSource Logo,Content;public bool Circle;public string LaunchArguments;
+  public BitmapSource Logo,Content;public bool Circle;public string LaunchArguments,ActivationType,ProtocolTargetPfn;
  }
- readonly object gate=new object();readonly NotificationImageResolver resolver;
+ readonly object gate=new object();readonly NotificationImageResolver resolver;readonly Action readyCallback;
  readonly Dictionary<uint,Capture> captures=new Dictionary<uint,Capture>();readonly Queue<Capture> work=new Queue<Capture>();
  bool running,disposed;long sequence;
- public NotificationImageCapture(NotificationImageResolver imageResolver){if(imageResolver==null)throw new ArgumentNullException("imageResolver");resolver=imageResolver;}
+ public NotificationImageCapture(NotificationImageResolver imageResolver):this(imageResolver,null){}
+ public NotificationImageCapture(NotificationImageResolver imageResolver,Action onReady){if(imageResolver==null)throw new ArgumentNullException("imageResolver");resolver=imageResolver;readyCallback=onReady;}
  public void Begin(IEnumerable<SystemNotification> arriving,IEnumerable<SystemNotification> pending,SystemNotification waiting){
   // The feed may have dropped old queued cards to make room. Release those before enforcing the capture bound.
   Retain(pending,waiting);foreach(var notification in arriving)Begin(notification);
@@ -40,6 +41,8 @@ internal sealed class NotificationImageCapture : IDisposable {
    if(capture.Logo!=null){notification.LogoImage=capture.Logo;notification.LogoCircle=capture.Circle;}
    if(capture.Content!=null)notification.ContentImage=capture.Content;
    if(!string.IsNullOrEmpty(capture.LaunchArguments))notification.LaunchArguments=capture.LaunchArguments;
+   if(!string.IsNullOrEmpty(capture.ActivationType))notification.ActivationType=capture.ActivationType;
+   if(!string.IsNullOrEmpty(capture.ProtocolTargetPfn))notification.ProtocolTargetPfn=capture.ProtocolTargetPfn;
    return capture.Done;
   }
  }
@@ -55,14 +58,20 @@ internal sealed class NotificationImageCapture : IDisposable {
    if(capture==null){Thread.Sleep(35);continue;}
    var result=new SystemNotification {Id=capture.Id};bool done;
    try{done=resolver.TryAttach(result);}catch(Exception){done=true;}
+   bool becameDone=false;
    lock(gate){
     if(!IsCurrent(capture))continue;
     if(result.LogoImage!=null){capture.Logo=result.LogoImage;capture.Circle=result.LogoCircle;}
     if(result.ContentImage!=null)capture.Content=result.ContentImage;
     if(!string.IsNullOrEmpty(result.LaunchArguments))capture.LaunchArguments=result.LaunchArguments;
+    if(!string.IsNullOrEmpty(result.ActivationType))capture.ActivationType=result.ActivationType;
+    if(!string.IsNullOrEmpty(result.ProtocolTargetPfn))capture.ProtocolTargetPfn=result.ProtocolTargetPfn;
+    bool wasDone=capture.Done;
     capture.Done=done||DateTime.UtcNow>=capture.Deadline;
+    if(capture.Done&&!wasDone)becameDone=true;
     if(!capture.Done){capture.NextAttempt=DateTime.UtcNow.AddMilliseconds(60);work.Enqueue(capture);}
    }
+   if(becameDone&&readyCallback!=null){try{readyCallback();}catch{}}
   }
  }
  public void Dispose(){lock(gate){disposed=true;captures.Clear();work.Clear();}}
