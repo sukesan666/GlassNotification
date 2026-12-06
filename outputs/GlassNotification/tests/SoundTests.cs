@@ -35,7 +35,8 @@ public static partial class Tests {
    Check(!SoundService.Validate(path).IsValid,"missing WAV rejected");
   }
   Check(log.Events.EndsWith("SD"),"dispose stops audio");
-  SoundService.CreateChime(Path.Combine(Root,"assets/chime.wav"));Check(SoundService.Validate(Path.Combine(Root,"assets/chime.wav")).IsValid,"bundled chime valid");
+  SoundService.CreateChime(Path.Combine(Root,"assets/chime.wav"));Check(SoundService.Validate(Path.Combine(Root,"assets/chime.wav")).IsValid&&new FileInfo(Path.Combine(Root,"assets/chime.wav")).Length>50000,"bundled 44.1kHz chime valid");
+  using(var waveOut=new WaveOutput()){waveOut.Stop();}
   var delayed=new TaskCompletionSource<byte[]>();var delayedLog=new AudioLog();
   var asyncSound=new SoundService(delayedLog,"unused",delegate(string p){return delayed.Task;});
   asyncSound.Play(new AppSettings {SoundKind=SoundKind.Standard},delegate{});

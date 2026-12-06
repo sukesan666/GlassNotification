@@ -20,7 +20,7 @@ public sealed class OsNotificationPanel : StackPanel,IDisposable {
   if(!source.TryAttachImages(imageWaiting)&&DateTime.UtcNow<imageDeadline)return null;
   var result=imageWaiting;imageWaiting=null;return result;
  }
- SystemNotificationSource source;FileStream ownership;readonly string ownershipPath;bool active,connected,disposed,registering,syncing,paused,pollingSuspended;DateTime nextCard,nextPreferences;int consecutiveFailures,accessDeniedCount,wakePending;const int MaxConsecutiveFailures=20;const int MaxAccessDeniedCount=20;
+ SystemNotificationSource source;FileStream ownership;readonly string ownershipPath;bool active,connected,disposed,registering,syncing,paused,pollingSuspended;DateTime nextCard,nextPreferences;int consecutiveFailures,accessDeniedCount,wakePending,startRetries;DispatcherTimer startRetryTimer;const int MaxConsecutiveFailures=20;const int MaxAccessDeniedCount=60;const int MaxStartRetries=20;
  internal bool IsPollingSuspended {get{return pollingSuspended;}}
  public OsNotificationPanel(Window window,NotificationController target):this(window,target,SystemNotificationSource.Register,null){}
  public OsNotificationPanel(Window window,NotificationController target,Func<bool> registerAction):this(window,target,registerAction,null){}
@@ -45,7 +45,7 @@ public sealed class OsNotificationPanel : StackPanel,IDisposable {
   banners.Checked+=PreferencesChanged;banners.Unchecked+=PreferencesChanged;sounds.Checked+=PreferencesChanged;sounds.Unchecked+=PreferencesChanged;
   restore.Click+=delegate {try{if(!Acquire())return;preferences.Restore();SetChecks(false,false);SetStatus("Windowsの通知設定を元に戻しました。");}catch(Exception e){Error("通知設定を戻せませんでした",e);}};
   test.Click+=delegate {try{SystemNotificationSource.SendTest();SetStatus("確認用のテスト通知を送信しました。Glassカードが届くことを確認してください。");}catch(Exception e){Error("確認用通知を送れませんでした",e);}};
-  Loaded+=delegate {try{if(preferences.Recoverable&&Acquire()){preferences.Restore();SetStatus("前回の一時設定を元に戻しました。連動は停止中です。");}}catch(Exception e){Error("前回のChrome設定を戻せませんでした",e);}};
+  Loaded+=delegate {if(disposed||active||registering)return;try{if(preferences.Recoverable&&Acquire()){preferences.Restore();SetStatus("前回の一時設定を元に戻しました。連動は停止中です。");}}catch(Exception e){Error("前回のChrome設定を戻せませんでした",e);}};
  }
  Button AddButton(string label,string name){var button=new Button {Content=label,Margin=new Thickness(0,6,0,0),Padding=new Thickness(9,6,9,6),HorizontalContentAlignment=HorizontalAlignment.Left};owner.RegisterName(name,button);Children.Add(button);return button;}
  CheckBox AddCheck(string label,string name){var check=new CheckBox {Content=label,Margin=new Thickness(0,8,0,0)};owner.RegisterName(name,check);Children.Add(check);return check;}
@@ -54,11 +54,12 @@ public sealed class OsNotificationPanel : StackPanel,IDisposable {
  void SetSenderStatus(string value){senderFilterStatus.Text=UiLocalization.Translate(value,CurrentLanguage);}
  internal void ApplyLanguage(){UiLocalization.Apply(this,CurrentLanguage);UpdateControls();}
  bool Acquire(){if(ownership!=null)return true;try{Directory.CreateDirectory(Path.GetDirectoryName(ownershipPath));ownership=new FileStream(ownershipPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);return true;}catch(IOException){SetStatus("通知連動の処理中です。少し待ってから再試行してください。");return false;}catch(Exception e){Error("通知の連動を開始できませんでした",e);return false;}}
- void Start(){if(disposed||!Acquire())return;try{
+ void Start(){Start(false);}
+ void Start(bool autoRetry){if(disposed||!Acquire())return;StopStartRetry();try{
    ChromeNotificationActivator.WarmUp();
    NotificationResourceCache.EnsureDefaultWatcher();
    if(preferences.Recoverable){preferences.Restore();SetStatus("通知アクセスを確認しています。");}
-   source=new SystemNotificationSource();source.ImagesReady+=NotifyExternalChange;int access=source.Access(true);active=true;connected=access==1;consecutiveFailures=0;accessDeniedCount=0;feed.Reset();imageWaiting=null;nextCard=DateTime.MinValue;
+   source=new SystemNotificationSource();source.ImagesReady+=NotifyExternalChange;int access=source.Access(true);active=true;connected=access==1;consecutiveFailures=0;accessDeniedCount=0;startRetries=0;feed.Reset();imageWaiting=null;nextCard=DateTime.MinValue;
    TrySubscribeSource();
    if(connected){
     SetStatus("アプリ・システム通知の受信を開始しました。");
@@ -69,8 +70,31 @@ public sealed class OsNotificationPanel : StackPanel,IDisposable {
    }
    if(!pollingSuspended||registering||access==-1)timer.Start();
    UpdateControls();
-  }catch(Exception e){if(source!=null){source.Dispose();source=null;}Error("通知の連動を開始できませんでした",e);UpdateControls();}}
- internal void StartIntegration(){if(disposed||active||registering)return;Start();}
+  }catch(Exception e){
+   if(source!=null){source.ImagesReady-=NotifyExternalChange;source.Dispose();source=null;}
+   if(autoRetry&&startRetries<MaxStartRetries){
+    startRetries++;
+    SetStatus("Windowsの通知サービス準備を待っています… ("+startRetries+"/"+MaxStartRetries+")");
+    ScheduleStartRetry();
+   }else{
+    Error("通知の連動を開始できませんでした",e);
+   }
+   UpdateControls();
+  }}
+ void ScheduleStartRetry(){
+  if(disposed)return;
+  if(startRetryTimer==null){
+   startRetryTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(3)};
+   startRetryTimer.Tick+=delegate{
+    if(startRetryTimer!=null)startRetryTimer.Stop();
+    if(!disposed&&!active&&!registering)Start(true);
+   };
+  }
+  startRetryTimer.Stop();
+  startRetryTimer.Start();
+ }
+ void StopStartRetry(){if(startRetryTimer!=null)startRetryTimer.Stop();}
+ internal void StartIntegration(){if(disposed||active||registering)return;startRetries=0;Start(true);}
  void TrySubscribeSource(){
   if(disposed||source==null||owner==null)return;
   try{var hwnd=new System.Windows.Interop.WindowInteropHelper(owner).Handle;if(hwnd!=IntPtr.Zero)source.Subscribe(hwnd,0x8058);}catch{}
@@ -200,7 +224,7 @@ public sealed class OsNotificationPanel : StackPanel,IDisposable {
   catch(Exception e){syncing=true;try{check.IsChecked=senderFilters.IsAllowed(id);}finally{syncing=false;}SetSenderStatus("通知元フィルターを保存できませんでした。"+e.Message);}
  }
  public void SetPaused(bool value){if(disposed||paused==value)return;paused=value;if(paused){feed.DiscardPending();imageWaiting=null;if(source!=null)source.RetainImages(feed.Pending,null);}}
- void Stop(string message){active=false;connected=false;consecutiveFailures=0;accessDeniedCount=0;timer.Stop();if(source!=null){source.ImagesReady-=NotifyExternalChange;source.Dispose();source=null;}feed.Reset();imageWaiting=null;try{if(ownership!=null)preferences.Restore();SetChecks(false,false);SetStatus(message);}catch(Exception e){Error("Chrome通知設定の停止処理に失敗しました",e);}finally{UpdateControls();}}
+ void Stop(string message){StopStartRetry();active=false;connected=false;consecutiveFailures=0;accessDeniedCount=0;timer.Stop();if(source!=null){source.ImagesReady-=NotifyExternalChange;source.Dispose();source=null;}feed.Reset();imageWaiting=null;try{if(ownership!=null)preferences.Restore();SetChecks(false,false);SetStatus(message);}catch(Exception e){Error("Chrome通知設定の停止処理に失敗しました",e);}finally{UpdateControls();}}
  void UpdateControls(){banners.IsEnabled=sounds.IsEnabled=!registering;test.IsEnabled=connected;listen.IsEnabled=!registering;listen.Content=UiLocalization.Translate(active?"通知の連動を停止":"通知の連動を開始",CurrentLanguage);register.IsEnabled=!active&&!registering;restore.IsEnabled=!active||preferences.Recoverable;}
  internal const string LinkedExecutableName="GlassNotification.Linked.exe";
  internal static ProcessStartInfo LinkedAppStartInfo(string registeredAppId,string baseDirectory){
