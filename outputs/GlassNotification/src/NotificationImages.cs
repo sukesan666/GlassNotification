@@ -260,6 +260,7 @@ internal sealed class WpnDatabasePayloadSource : INotificationPayloadSource {
  [DllImport("kernel32.dll",EntryPoint="CopyFileW",CharSet=CharSet.Unicode,SetLastError=true)]
  [return:MarshalAs(UnmanagedType.Bool)]static extern bool CopyFile(string source,string destination,bool failIfExists);
  readonly string folder;bool unsupported;
+ readonly object snapshotGate=new object();DateTime nextSnapshotAttempt;
  public WpnDatabasePayloadSource():this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Microsoft","Windows","Notifications")){}
  internal WpnDatabasePayloadSource(string notificationsFolder){folder=notificationsFolder;}
  public bool IsAvailable {get{return !unsupported&&File.Exists(Path.Combine(folder,"wpndatabase.db"));}}
@@ -274,6 +275,9 @@ internal sealed class WpnDatabasePayloadSource : INotificationPayloadSource {
    }
   }catch(IOException){}catch(UnauthorizedAccessException){}
   catch(DllNotFoundException){unsupported=true;return null;}catch(EntryPointNotFoundException){unsupported=true;return null;}
+  // Copying the whole database is expensive: while the file set is unchanged a
+  // fresh copy cannot yield a different row, so retry at most once a second.
+  lock(snapshotGate){if(DateTime.UtcNow<nextSnapshotAttempt)return null;nextSnapshotAttempt=DateTime.UtcNow.AddSeconds(1);}
   string snapshot=Path.Combine(Path.GetTempPath(),"GlassNotification.Images",Guid.NewGuid().ToString("N"));
   try{
    Directory.CreateDirectory(snapshot);

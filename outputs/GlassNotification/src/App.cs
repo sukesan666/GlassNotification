@@ -19,9 +19,14 @@ public static class App {
  [STAThread] public static int Main(string[] args) {
   try {
    string name=InstanceName(System.Reflection.Assembly.GetEntryAssembly().Location);
-   bool first;
    using(var showRequest=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\"+name+".Show"))
-   using(var instance=new Mutex(true,"Local\\"+name,out first)) {
+   using(var instance=new Mutex(false,"Local\\"+name)) {
+    bool first;
+    // A crashed previous instance leaves the mutex abandoned: WaitOne throws
+    // AbandonedMutexException but this thread then owns the mutex, so treat
+    // it as the first instance instead of failing to start.
+    try{first=instance.WaitOne(0);}
+    catch(AbandonedMutexException){first=true;}
     if(!first) {AllowSetForegroundWindow(AnyProcess);showRequest.Set();return 0;}
     return Run(showRequest);
    }

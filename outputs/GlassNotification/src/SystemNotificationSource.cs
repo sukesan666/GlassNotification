@@ -45,8 +45,8 @@ public sealed class SystemNotificationSource : IDisposable {
  public IList<SystemNotification> Read(){Open();int ready;IntPtr json;Marshal.ThrowExceptionForHR(NotificationsRead(context,out ready,out json));if(ready==0)return null;
   return DecodeSnapshot(Marshal.PtrToStringUni(json),icons);
  }
- internal static IList<SystemNotification> DecodeSnapshot(string json,NotificationAppIcons cache){var snapshot=new JavaScriptSerializer {MaxJsonLength=8*1024*1024}.Deserialize<NativeSnapshot>(json);cache.Apply(snapshot.Icons,snapshot.IconKeys);var result=new List<SystemNotification>();
-  foreach(var n in snapshot.Notifications){DateTimeOffset created;try{created=DateTimeOffset.FromFileTime((long)n.Ticks);}catch(ArgumentOutOfRangeException){created=DateTimeOffset.UtcNow;}result.Add(new SystemNotification {Id=n.Id,SenderId=Trim(n.AppId,1024),App=Trim(n.App,256),Title=Trim(n.Title,512),Body=Trim(n.Body,4096),Created=created,AppIcon=cache.Get(n.AppId)});}return result;
+ internal static IList<SystemNotification> DecodeSnapshot(string json,NotificationAppIcons cache){var result=new List<SystemNotification>();if(string.IsNullOrEmpty(json))return result;var snapshot=new JavaScriptSerializer {MaxJsonLength=8*1024*1024}.Deserialize<NativeSnapshot>(json);if(snapshot==null)return result;cache.Apply(snapshot.Icons,snapshot.IconKeys);if(snapshot.Notifications==null)return result;
+  foreach(var n in snapshot.Notifications){if(n==null)continue;DateTimeOffset created;try{created=DateTimeOffset.FromFileTime((long)n.Ticks);}catch(ArgumentOutOfRangeException){created=DateTimeOffset.UtcNow;}result.Add(new SystemNotification {Id=n.Id,SenderId=Trim(n.AppId,1024),App=Trim(n.App,256),Title=Trim(n.Title,512),Body=Trim(n.Body,4096),Created=created,AppIcon=cache.Get(n.AppId)});}return result;
  }
  static string Trim(string value,int limit){value=value??"";return value.Length<=limit?value:value.Substring(0,limit);}
  public static void SendTest(){Marshal.ThrowExceptionForHR(NotificationsSendTest());}

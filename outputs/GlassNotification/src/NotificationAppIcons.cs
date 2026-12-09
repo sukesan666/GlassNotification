@@ -16,7 +16,9 @@ public sealed class NotificationAppIcons {
    BitmapSource existing;
    if(images.TryGetValue(pair.Key,out existing)){
     if(decoded!=null)images[pair.Key]=decoded;
-   }else{
+   }else if(decoded!=null){
+    // Do not cache failed decodes: a null entry would evict a real icon when
+    // the cache is full, and Get already treats a missing key as "no icon".
     if(images.Count>=64)images.Remove(order.Dequeue());
     order.Enqueue(pair.Key);
     images[pair.Key]=decoded;

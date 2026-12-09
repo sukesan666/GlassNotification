@@ -139,7 +139,29 @@ public static class UiLocalization {
   {"音声は5秒以内にしてください。","Audio must be no longer than 5 seconds."},
   {"Windowsの自動起動設定を開けませんでした。","Could not open Windows startup settings."},
   {"実行ファイルのパスが必要です。","The executable path is required."},
-  {"Chromeの通知設定を完全に元に戻すには、通知アクセスの許可を手動で解除してください。","To restore all Chrome notification settings, revoke notification access manually."}
+  {"Chromeの通知設定を完全に元に戻すには、通知アクセスの許可を手動で解除してください。","To restore all Chrome notification settings, revoke notification access manually."},
+  {"通知アクセスを確認しています。","Checking notification access."},
+  {"連動中に問題が発生したため停止しました。","Stopped because a problem occurred during integration."},
+  {"Windowsの通知サービス準備を待っています…","Waiting for the Windows notification service…"},
+  {"通知連動を再試行しています…","Retrying notification integration…"},
+  {"Chromeに登録できませんでした","Could not register with Chrome"},
+  {"Chrome連動中に問題が発生しました","A problem occurred during Chrome integration"},
+  {"許可を保存しました：","Allowed and saved: "},
+  {"ブロックを保存しました：","Blocked and saved: "},
+  {"通知音を変更しました。「試聴」で確認できます。","Notification sound changed. Check it with Preview."},
+  {"音声ファイルを確認しています…","Checking the audio file…"},
+  {"表示待ち","Waiting"},
+  {"OFF（不透明）","Off (opaque)"},
+  {"不透明：","Opaque: "},
+  {"不透明：背景効果APIを利用できません","Opaque: the backdrop API is unavailable"},
+  {"Windows 11 22H2以降が必要です","Windows 11 22H2 or later is required"},
+  {"ハイコントラストが有効です","High contrast is on"},
+  {"Windowsの透明効果がOFFです","Windows transparency effects are off"},
+  {"省電力モードが有効です","Battery saver is on"},
+  {"Windowsの表示設定を確認できません","Could not check the Windows display settings"},
+  {"背景効果を利用できません","The backdrop effect is unavailable"},
+  {"通知の文字を描画できません","Could not render the notification text"},
+  {"設定済み（見え方はWindowsが調整）","applied (Windows adjusts the appearance)"}
  };
  static readonly Dictionary<string,string> Japanese=BuildJapaneseDictionary();
  static readonly KeyValuePair<string,string>[] EnglishPrefixes= English.Where(item=>item.Key.EndsWith("。",StringComparison.Ordinal)||item.Key.EndsWith("…",StringComparison.Ordinal)||item.Key.EndsWith("：",StringComparison.Ordinal)||item.Key.EndsWith("： ",StringComparison.Ordinal)).OrderByDescending(item=>item.Key.Length).ToArray();
@@ -165,7 +187,7 @@ public static class UiLocalization {
    const string allowed=" — 通知を表示";
    if(value.EndsWith(allowed,StringComparison.Ordinal))return value.Substring(0,value.Length-allowed.Length)+" — Show notifications";
    const string history="この起動中の通知：";
-   if(value.StartsWith(history,StringComparison.Ordinal))return "Notifications this session: "+value.Substring(history.Length);
+   if(value.StartsWith(history,StringComparison.Ordinal)){string rest=value.Substring(history.Length);if(rest.EndsWith("件",StringComparison.Ordinal))rest=rest.Substring(0,rest.Length-1);return "Notifications this session: "+rest;}
    return value;
   }
   if(Japanese.TryGetValue(value,out translated))return translated;

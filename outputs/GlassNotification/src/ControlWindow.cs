@@ -533,7 +533,21 @@ public sealed class ControlWindow : Window {
  async void CheckRestoredSound(){var s=controller.Settings;long request=soundRequest;if(s.SoundKind==SoundKind.File){var v=await Task.Run(delegate{return SoundService.Validate(s.SoundPath);});if(!closed&&request==soundRequest&&!v.IsValid)Report(v.Error);}}
  void DisplayChanged(object sender,EventArgs args){monitors=null;if(!closed)Dispatcher.BeginInvoke(new Action(RefreshEnvironment));}
  void BackdropChanged(object sender,EventArgs args){if(!closed)UpdateBackdropStatus();}
- void UpdateBackdropStatus(){backdropStatus.Text=UiLocalization.Translate(card==null?"通知の表示待ち":"通知：",CurrentLanguage)+ (card==null?"":card.BackdropStatus)+"\n"+UiLocalization.Translate("Mica は透過ぼかしではありません。非アクティブ時は不透明になる場合があります。",CurrentLanguage);}
+ void UpdateBackdropStatus(){backdropStatus.Text=UiLocalization.Translate(card==null?"通知の表示待ち":"通知：",CurrentLanguage)+ (card==null?"":TranslateBackdropStatus(card.BackdropStatus))+"\n"+UiLocalization.Translate("Mica は透過ぼかしではありません。非アクティブ時は不透明になる場合があります。",CurrentLanguage);}
+ string TranslateBackdropStatus(string status){
+  if(string.IsNullOrEmpty(status))return "";
+  if(CurrentLanguage!="English")return status;
+  if(status.StartsWith("不透明：",StringComparison.Ordinal)){
+   string rest=status.Substring("不透明：".Length);
+   int hex=rest.IndexOf("（0x",StringComparison.Ordinal);
+   if(hex>0)rest=UiLocalization.Translate(rest.Substring(0,hex),CurrentLanguage)+rest.Substring(hex);
+   else rest=UiLocalization.Translate(rest,CurrentLanguage);
+   return UiLocalization.Translate("不透明：",CurrentLanguage)+rest;
+  }
+  const string suffix=" 設定済み（見え方はWindowsが調整）";
+  if(status.EndsWith(suffix,StringComparison.Ordinal))return status.Substring(0,status.Length-suffix.Length)+" "+UiLocalization.Translate("設定済み（見え方はWindowsが調整）",CurrentLanguage);
+  return UiLocalization.Translate(status,CurrentLanguage);
+ }
  void RefreshEnvironment(){if(closed)return;controller.Initialize(controller.Settings.Copy());Sync();}
  public void SavePreview(string path) {
   UpdateLayout();var visual=(FrameworkElement)Content;var bmp=new RenderTargetBitmap((int)visual.ActualWidth,(int)visual.ActualHeight,96,96,PixelFormats.Pbgra32);bmp.Render(visual);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(path))png.Save(stream);
