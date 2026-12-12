@@ -12,10 +12,21 @@ public static partial class Tests {
   var senderFilters=new NotificationSenderFilterStore(filterPath);var runtimeState=new MemoryRuntimeStateStore();var activatedNotifications=new System.Collections.Generic.List<SystemNotification>();var window=new ControlWindow(path,startup,senderFilters,runtimeState,new TestNotificationActivator(activatedNotifications.Add));window.Show();Pump(300);
   Check(!File.Exists(path),"launch does not save defaults");
   Check(window.CurrentMode==OperationMode.Settings&&cardForTest(window).IsVisible,"settings window opens in settings mode displaying the stationary notification card");
-  string instanceName=App.InstanceName(System.Reflection.Assembly.GetEntryAssembly().Location);bool ownsInstance;
-  using(var owner=new System.Threading.Mutex(true,"Local\\"+instanceName,out ownsInstance))using(var showRequest=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\"+instanceName+".Show")) {
-   Check(ownsInstance&&App.Main(new string[0])==0&&showRequest.WaitOne(1000),"a second launch exits at once and asks the running instance to show itself");
-   Check(App.InstanceName(@"C:\a\GlassNotification.exe")==App.InstanceName(@"c:\a\glassnotification.exe")&&App.InstanceName(@"C:\a\GlassNotification.exe")!=App.InstanceName(@"C:\a\GlassNotification.Linked.exe")&&App.InstanceName(@"C:\a\GlassNotification.exe")!=App.InstanceName(@"C:\b\GlassNotification.exe"),"single-instance identity is per executable path");
+  string instanceName=App.InstanceName(System.Reflection.Assembly.GetEntryAssembly().Location);
+  // The mutex must be held by another thread: a mutex is recursive for its owning
+  // thread, so holding it here would let App.Main acquire it again and launch the
+  // full application instead of taking the second-launch path under test.
+  using(var showRequest=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,"Local\\"+instanceName+".Show"))
+  using(var ownerReady=new System.Threading.ManualResetEventSlim(false))using(var ownerRelease=new System.Threading.ManualResetEventSlim(false)) {
+   bool createdNew=false;
+   var ownerThread=new System.Threading.Thread(new System.Threading.ThreadStart(delegate{
+    using(var owner=new System.Threading.Mutex(true,"Local\\"+instanceName,out createdNew)) {ownerReady.Set();ownerRelease.Wait();if(createdNew)owner.ReleaseMutex();}
+   }));
+   ownerThread.Start();ownerReady.Wait();
+   try {
+    Check(createdNew&&App.Main(new string[0])==0&&showRequest.WaitOne(1000),"a second launch exits at once and asks the running instance to show itself");
+    Check(App.InstanceName(@"C:\a\GlassNotification.exe")==App.InstanceName(@"c:\a\glassnotification.exe")&&App.InstanceName(@"C:\a\GlassNotification.exe")!=App.InstanceName(@"C:\a\GlassNotification.Linked.exe")&&App.InstanceName(@"C:\a\GlassNotification.exe")!=App.InstanceName(@"C:\b\GlassNotification.exe"),"single-instance identity is per executable path");
+   } finally {ownerRelease.Set();ownerThread.Join();}
   }
   var registrationHost=new Window();NameScope.SetNameScope(registrationHost,new NameScope());int registrationCalls=0;
   var registrationPanel=new OsNotificationPanel(registrationHost,null,delegate {if(++registrationCalls==1)return false;throw new System.Runtime.InteropServices.COMException("injected registration failure",unchecked((int)0x80073CFB));},new NotificationSenderFilterStore(Path.Combine(Path.GetDirectoryName(path),"registration-notification-filters.json")));
@@ -125,6 +136,12 @@ public static partial class Tests {
   Check(languageChanges>0,"language selector raises a selection change");
   Check(window.CurrentSettings.Language=="English"&&((Button)window.FindName("ModeSettings")).Content.ToString()=="Settings mode"&&window.Title=="Glass Notification — Preview"&&((Button)window.FindName("OsListen")).Content.ToString()=="Start Chrome notification integration","English switches the settings and notification integration UI live");
   Check(textForTest(window,"title")=="表示・文字の確認","language switching leaves notification content unchanged");
+  var translationTarget=(ComboBox)window.FindName("TranslationLanguage");
+  var translationLabel=translationTarget==null?null:FindVisualDescendant<TextBlock>(translationTarget,delegate(TextBlock t){return t.Text=="日本語"||t.Text=="Japanese";});
+  Check(translationTarget!=null&&translationTarget.SelectedIndex==0&&(translationLabel==null||translationLabel.Text=="日本語"),"translation targets keep their own language names in the English UI");
+  translationTarget.SelectedIndex=1;Pump(50);
+  Check(window.CurrentSettings.TranslationLanguage=="en"&&FindVisualDescendant<TextBlock>(translationTarget,delegate(TextBlock t){return t.Text=="Japanese";})==null,"translation target selection still updates after a UI language switch");
+  translationTarget.SelectedIndex=0;Pump(50);
   theme.SelectedIndex=2;Pump(250);
   var appearanceExpander=(Expander)window.FindName("AppearanceDetails");
   appearanceExpander.IsExpanded=true;Pump(250);

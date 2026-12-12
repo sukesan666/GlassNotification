@@ -58,6 +58,7 @@ public static partial class Tests {
    bool tooSmall=false; try { Layout.Resolve(d,new Size(200,50),88); } catch(InvalidOperationException) {tooSmall=true;} Check(tooSmall,"unusable area");
    SoundTests(folder);
    ControllerTests();
+   TranslationTests(path);
    PackageRuntimeTests(folder);
    StartupRegistrationTests();
    AppRuntimeStateTests(folder);
@@ -115,6 +116,7 @@ public static partial class Tests {
  }
  static partial void SoundTests(string folder);
  static partial void ControllerTests();
+ static partial void TranslationTests(string path);
  static partial void StartupRegistrationTests();
  static partial void PackageRuntimeTests(string folder);
  static partial void AppRuntimeStateTests(string folder);

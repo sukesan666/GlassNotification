@@ -19,6 +19,7 @@ Windowsの通知を、すりガラス風のカードで表示するWindows 11向
 - カードと文字の色、フォント、大きさ、表示時間、配置モニター、表示位置の変更
 - 本文画像 → 送信者アイコン → アプリアイコンの順で画像を選択。画像の大きさと左右の位置を変更可能
 - 通知は最大3枚同時に表示
+- 通知のタイトルと本文を翻訳して表示（オプション・既定はオフ。オンにするとGoogle翻訳へ送信）
 - 通知カードをクリックして元の通知の操作を実行
 - スライドアニメーション、通知音、通知領域への最小化、自動起動
 - 設定画面のライト／ダークテーマ、日本語／English
@@ -73,6 +74,7 @@ Download the MSIX and CER files from the links above and place them in the same 
 - Customizable card and text colors, fonts, sizes, display duration, monitor, and position
 - Images are selected in this order: notification image, sender icon, then app icon. Image size and left/right placement can be adjusted.
 - Displays up to three notifications at once
+- Optional translation of notification titles and text (off by default; when on, text is sent to Google Translate)
 - Click a notification card to invoke actions from the original notification
 - Slide animations, notification sounds, minimization to the notification area, and automatic startup
 - Light and dark themes, and Japanese and English language options in the settings UI

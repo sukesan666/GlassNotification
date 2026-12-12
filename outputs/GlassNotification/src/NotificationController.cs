@@ -34,6 +34,7 @@ public sealed class NotificationController : IDisposable {
  public AppSettings Settings {get;private set;}
  public Func<SystemNotification> SampleNotificationProvider {get;set;}
  public int ActiveCardCount {get{return activeSlots.Count;}}
+ public INotificationTranslator Translator {get;set;}
  public bool HasAvailableSlot {
   get{
    if(disposed||IsPaused||Mode!=OperationMode.Active)return false;
@@ -55,6 +56,43 @@ public sealed class NotificationController : IDisposable {
   var staticView=stationary?view as IStaticNotificationView:null;
   if(staticView!=null)staticView.ShowStaticCard();
   else view.ShowCard();
+ }
+ void SetContent(CardSlot slot,SystemNotification value){
+  PrepareTranslation(value);
+  var content=slot.View as INotificationContentView;
+  if(content!=null)content.SetNotification(value);
+  RequestTranslation(slot,value);
+ }
+ void PrepareTranslation(SystemNotification value){
+  if(value==null)return;
+  value.ShowTranslation=Settings.TranslationEnabled&&value.TranslatedTo!=null&&value.TranslatedTo==TranslationLanguages.Normalize(Settings.TranslationLanguage);
+  value.TranslationLabel=Settings.Language=="English"?"Translated":"翻訳";
+ }
+ // The card shows the original text at once; the translation replaces it when (and if) it arrives while a card still shows that notification.
+ void RequestTranslation(CardSlot slot,SystemNotification value){
+  if(Translator==null||value==null||!Settings.TranslationEnabled)return;
+  string target=TranslationLanguages.Normalize(Settings.TranslationLanguage);
+  // Already translated, or a request for this target is in flight (e.g. the same notification replayed from history).
+  if(value.TranslatedTo==target||value.TranslationPending==target)return;
+  value.TranslationPending=target;
+  Translator.Translate(value,target,ApplyTranslation);
+ }
+ void ApplyTranslation(SystemNotification done,NotificationTranslation result){
+  if(done==null||result==null)return;
+  if(done.TranslationPending==result.Target)done.TranslationPending=null;
+  if(disposed||!result.HasText)return;
+  // A late result for a target the user has since switched away from must not replace the current one.
+  if(!Settings.TranslationEnabled||result.Target!=TranslationLanguages.Normalize(Settings.TranslationLanguage))return;
+  done.TranslatedTitle=result.Title??done.Title;done.TranslatedBody=result.Body??done.Body;done.TranslatedTo=result.Target;
+  for(int i=0;i<slots.Length;i++){
+   if(!ReferenceEquals(slots[i].Notification,done))continue;
+   PrepareTranslation(done);
+   var content=slots[i].View as INotificationContentView;
+   if(content!=null)content.SetNotification(done);
+  }
+ }
+ void RefreshTranslations(){
+  for(int i=0;i<activeSlots.Count;i++)if(activeSlots[i].Notification!=null)SetContent(activeSlots[i],activeSlots[i].Notification);
  }
  SystemNotification GetSampleNotification(){return SampleNotificationProvider!=null?SampleNotificationProvider():null;}
  bool HasOnlyPreviewCards(){
@@ -97,8 +135,7 @@ public sealed class NotificationController : IDisposable {
    if(!activeSlots.Contains(slot)||slot.Notification==null||slot.IsSample){
     var sample=GetSampleNotification();
     slot.Notification=sample;slot.IsSample=true;slot.IsPreview=true;
-    var content=slot.View as INotificationContentView;
-    if(content!=null)content.SetNotification(sample);
+    SetContent(slot,sample);
     if(!activeSlots.Contains(slot))activeSlots.Add(slot);
    }else{
     slot.IsPreview=true;
@@ -197,8 +234,7 @@ public sealed class NotificationController : IDisposable {
    slot.Notification=value;
    slot.IsSample=isSample;
    slot.IsPreview=isPreview||stationary;
-   var content=slot.View as INotificationContentView;
-   if(content!=null)content.SetNotification(value);
+   SetContent(slot,value);
    if(!activeSlots.Contains(slot))activeSlots.Add(slot);
    Settings=apply(Settings.Copy());
    UpdateStackLayout();
@@ -215,7 +251,9 @@ public sealed class NotificationController : IDisposable {
   if(disposed)return;
   try {
    bool changedSound=Settings.SoundKind!=value.SoundKind||Settings.SoundPath!=value.SoundPath;
+   bool changedTranslation=Settings.TranslationEnabled!=value.TranslationEnabled||!string.Equals(Settings.TranslationLanguage,value.TranslationLanguage,StringComparison.OrdinalIgnoreCase)||!string.Equals(Settings.Language,value.Language,StringComparison.Ordinal);
    var resolved=apply(value.Copy());if(changedSound)sound.Stop();Settings=resolved;save(Settings.Copy());
+   if(changedTranslation)RefreshTranslations();
    if(IsPaused)return;
    if(Mode==OperationMode.Settings){
     ClearSlotsExcept(slots[0]);
@@ -224,8 +262,7 @@ public sealed class NotificationController : IDisposable {
     if(!activeSlots.Contains(slot)){
      var sample=GetSampleNotification();
      slot.Notification=sample;slot.IsSample=true;slot.IsPreview=true;
-     var content=slot.View as INotificationContentView;
-     if(content!=null)content.SetNotification(sample);
+     SetContent(slot,sample);
      activeSlots.Add(slot);
     }
     UpdateStackLayout();
@@ -236,8 +273,7 @@ public sealed class NotificationController : IDisposable {
     var slot=slots[0];
     var sample=GetSampleNotification();
     slot.Notification=sample;slot.IsSample=true;slot.IsPreview=true;
-    var content=slot.View as INotificationContentView;
-    if(content!=null)content.SetNotification(sample);
+    SetContent(slot,sample);
     activeSlots.Add(slot);
    }
    UpdateStackLayout();
@@ -313,8 +349,7 @@ public sealed class NotificationController : IDisposable {
    if(!activeSlots.Contains(slot)){
     var sample=GetSampleNotification();
     slot.Notification=sample;slot.IsSample=true;slot.IsPreview=true;
-    var content=slot.View as INotificationContentView;
-    if(content!=null)content.SetNotification(sample);
+    SetContent(slot,sample);
     activeSlots.Add(slot);
    }
    try{

@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using System.Threading.Tasks;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 namespace Glass {
@@ -23,11 +24,14 @@ public sealed class ControlWindow : Window {
  readonly ComboBox backdropMode,backdropStrength,cardFontFamily;readonly CheckBox roundedCorners;readonly TextBlock backdropStatus;
  readonly ComboBox cardColor,textColor,textOutlineColor,themeMode,language,imagePosition;readonly CheckBox startWithWindows,startMinimizedToTray,highContrast;
  readonly Button modeSettings,modeActive;readonly TextBlock modeDescription;
+ readonly CheckBox translationEnabled;readonly ComboBox translationLanguage;readonly Button translationTest;
  readonly Border pauseBanner;readonly TextBlock pauseText;readonly Button pauseResumeBtn;
  readonly OsNotificationPanel osNotifications;
  readonly IStartupRegistration startupRegistration;
  readonly IAppRuntimeStateStore runtimeStateStore;readonly AppRuntimeState runtimeState;
  readonly Forms.NotifyIcon trayIcon;readonly Forms.ContextMenuStrip trayMenu;
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int RegisterWindowMessage(string message);
+ static readonly int TaskbarCreatedMessage=RegisterWindowMessage("TaskbarCreated");
  readonly System.Drawing.Icon trayApplicationIcon;
  readonly Forms.ToolStripMenuItem trayOpen,trayPause,trayResume,trayExit;
  readonly NotificationHistory notificationHistory;readonly ListBox historyList;readonly Button openHistory,replayHistory,clearHistory;readonly TextBlock historyStatus;
@@ -105,6 +109,7 @@ public sealed class ControlWindow : Window {
    leftCol.Children.Add(new TextBlock {Text="PCM WAV（最大5秒・8/16bit・8〜48kHz）",FontSize=11,Foreground=Brush("#8994A3"),Margin=new Thickness(0,3,0,0)});
    var appearanceGroup=Group("外観の詳細（サイズ・フォント・すりガラス）","AppearanceDetails",leftCol);
    var chromeGroup=Group("アプリ・システム通知の連動とフィルター","ChromeIntegration",rightCol);
+   var translationGroup=Group("通知の翻訳","TranslationGroup",rightCol);
    var historyGroup=Group("通知履歴（起動中のみ・最大50件）","NotificationHistoryGroup",rightCol);
    var systemGroup=Group("システム・詳細設定（自動起動・言語など）","SystemSettings",rightCol);
   target=appearanceGroup;
@@ -121,6 +126,11 @@ public sealed class ControlWindow : Window {
   cardColor=ColorRow("カードの色","CardColor",ColorSetting.Card);textColor=ColorRow("文字の色","TextColor",ColorSetting.Text);
   textOutlineColor=ColorRow("文字の縁取り色","TextOutlineColor",ColorSetting.TextOutline);
   margin=SliderRow("端からの余白",0,120,4,"CardMargin",out marginValue);
+  target=translationGroup;
+  translationEnabled=new CheckBox {Content=new TextBlock {Text="通知のタイトルと本文を翻訳して表示する",TextWrapping=TextWrapping.Wrap},Margin=new Thickness(0,5,0,0),Foreground=Brush("#637286")};RegisterName("TranslationEnabled",translationEnabled);target.Children.Add(translationEnabled);
+  translationLanguage=ComboRow("翻訳先の言語","TranslationLanguage");translationLanguage.Name="TranslationLanguage";translationLanguage.ItemsSource=TranslationLanguages.Choices;
+  target.Children.Add(new TextBlock {Text="オンにすると、通知のタイトルと本文が翻訳のためにGoogle翻訳へ送信されます。翻訳先と同じ言語の通知はそのまま表示します。",TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Brush("#8994A3"),Margin=new Thickness(0,3,0,0)});
+  translationTest=Button("翻訳を試す","TranslationTest");translationTest.Padding=new Thickness(9,5,9,5);translationTest.Margin=new Thickness(0,6,0,0);translationTest.HorizontalAlignment=HorizontalAlignment.Left;target.Children.Add(translationTest);
   target=systemGroup;
   startWithWindows=new CheckBox {Content="Windowsへのサインイン時に起動する",Margin=new Thickness(0,5,0,0),Foreground=Brush("#637286")};RegisterName("StartWithWindows",startWithWindows);target.Children.Add(startWithWindows);
   startMinimizedToTray=new CheckBox {Content="通知領域に最小化して起動する",Margin=new Thickness(0,7,0,0),Foreground=Brush("#637286")};RegisterName("StartMinimizedToTray",startMinimizedToTray);target.Children.Add(startMinimizedToTray);
@@ -135,6 +145,8 @@ public sealed class ControlWindow : Window {
   var audio=new SoundService(new WaveOutput(),PackageRuntime.Current.ChimePath);
   controller=new NotificationController(cards,audio,new DispatcherScheduler(),ApplySettings,Persist,Report);
   controller.SampleNotificationProvider=CreateTestNotification;
+  var translator=new GoogleNotificationTranslator();translator.Failed+=delegate(string error){if(!closed)Report("通知を翻訳できませんでした。ネットワーク接続を確認してください。"+error);};
+  controller.Translator=translator;
   notificationHistory=new NotificationHistory();
   osNotifications=new OsNotificationPanel(this,controller,SystemNotificationSource.Register,senderFilters);osNotifications.Margin=new Thickness(0,0,0,4);chromeGroup.Children.Add(osNotifications);
   var historyPanel=historyGroup;
@@ -146,6 +158,7 @@ public sealed class ControlWindow : Window {
   clearHistory=Button("履歴を消去","ClearHistory");clearHistory.Padding=new Thickness(9,5,9,5);clearHistory.Margin=new Thickness(6,0,0,0);Grid.SetColumn(clearHistory,2);clearHistory.Click+=delegate {notificationHistory.Clear();historyStatus.Text=UiLocalization.Translate("履歴を消去しました。",CurrentLanguage);RefreshHistoryControls();};historyActions.Children.Add(clearHistory);historyPanel.Children.Add(historyActions);
   historyStatus=new TextBlock {FontSize=11,Foreground=Brush("#748194"),Margin=new Thickness(0,4,0,0)}; historyPanel.Children.Add(historyStatus);
   osNotifications.NotificationArrived+=RecordNotification;
+  osNotifications.IntegrationNotice+=delegate(string text){try{trayIcon.ShowBalloonTip(5000,"Glass Notification",text,Forms.ToolTipIcon.Info);}catch{}};
   trayMenu=new Forms.ContextMenuStrip();
   trayOpen=new Forms.ToolStripMenuItem("開く");trayMenu.Items.Add(trayOpen);trayOpen.Click+=delegate {Dispatcher.BeginInvoke(new Action(RestoreFromTray));};
   trayPause=new Forms.ToolStripMenuItem("一時停止");trayMenu.Items.Add(trayPause);trayPause.Click+=delegate {Dispatcher.BeginInvoke(new Action(delegate {SetPaused(true);}));};
@@ -188,6 +201,10 @@ public sealed class ControlWindow : Window {
   startMinimizedToTray.Unchecked+=delegate {Change(delegate(AppSettings s){s.StartMinimizedToTray=false;});};
   BindSlider(uiScale,delegate(AppSettings s,double v){s.UiScalePercent=v;});
   themeMode.SelectionChanged+=delegate {if(themeMode.SelectedIndex>=0)Change(delegate(AppSettings s){s.ThemeMode=themeMode.SelectedIndex==0?"System":themeMode.SelectedIndex==1?"Light":"Dark";});};
+  translationEnabled.Checked+=delegate {Change(delegate(AppSettings s){s.TranslationEnabled=true;});};
+  translationEnabled.Unchecked+=delegate {Change(delegate(AppSettings s){s.TranslationEnabled=false;});};
+  translationLanguage.SelectionChanged+=delegate {var choice=translationLanguage.SelectedItem as TranslationLanguageChoice;if(choice!=null)Change(delegate(AppSettings s){s.TranslationLanguage=choice.Code;});};
+  translationTest.Click+=delegate {ShowTranslationTest();};
   language.SelectionChanged+=delegate {if(language.SelectedIndex>=0)Change(delegate(AppSettings s){s.Language=language.SelectedIndex==0?"Japanese":"English";});};
   choose.Click+=delegate {ChooseSound();};preview.Click+=delegate {controller.PreviewSound();};
   reset.Click+=delegate {
@@ -207,10 +224,12 @@ public sealed class ControlWindow : Window {
    else if(IsPaused)Report("休憩モード中です。通知の受信は継続し、カード表示と音を停止しています。");
   };
   StateChanged+=delegate {if(WindowState==WindowState.Minimized)MinimizeToTray();};
-  Closed+=delegate {FlushPersist();closed=true;osNotifications.NotificationArrived-=RecordNotification;trayIcon.Visible=false;trayIcon.Dispose();trayApplicationIcon.Dispose();trayMenu.Dispose();osNotifications.Dispose();SystemEvents.DisplaySettingsChanged-=DisplayChanged;SystemEvents.UserPreferenceChanged-=UserPreferenceChanged;foreach(var c in cards){c.BackdropChanged-=BackdropChanged;c.DpiEnvironmentChanged-=DisplayChanged;}controller.Dispose();foreach(var c in cards)c.Close();};
+  Closed+=delegate {FlushPersist();closed=true;osNotifications.NotificationArrived-=RecordNotification;trayIcon.Visible=false;trayIcon.Dispose();trayApplicationIcon.Dispose();trayMenu.Dispose();osNotifications.Dispose();SystemEvents.DisplaySettingsChanged-=DisplayChanged;SystemEvents.UserPreferenceChanged-=UserPreferenceChanged;SystemEvents.PowerModeChanged-=PowerModeChanged;SystemEvents.SessionSwitch-=SessionSwitch;foreach(var c in cards){c.BackdropChanged-=BackdropChanged;c.DpiEnvironmentChanged-=DisplayChanged;}controller.Dispose();foreach(var c in cards)c.Close();};
   SourceInitialized+=delegate {ApplyTheme();var hwndSource=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);if(hwndSource!=null)hwndSource.AddHook(WindowHook);};
   SystemEvents.DisplaySettingsChanged+=DisplayChanged;
   SystemEvents.UserPreferenceChanged+=UserPreferenceChanged;
+  SystemEvents.PowerModeChanged+=PowerModeChanged;
+  SystemEvents.SessionSwitch+=SessionSwitch;
   IsVisibleChanged+=delegate {
    if(IsVisible&&!IsInTray&&controller!=null&&controller.Mode==OperationMode.Active){
     SetOperationMode(OperationMode.Settings);
@@ -309,7 +328,21 @@ public sealed class ControlWindow : Window {
  }
  IntPtr WindowHook(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled){
   if(msg==0x8058&&!closed&&osNotifications!=null){handled=true;osNotifications.NotifyExternalChange();}
+  if(msg==TaskbarCreatedMessage&&!closed){
+   // Explorer restarted: re-register the tray icon or it stays missing.
+   DiagnosticLog.Write("taskbar recreated; re-registering tray icon");
+   try{trayIcon.Visible=false;trayIcon.Visible=true;}catch{}
+  }
   return IntPtr.Zero;
+ }
+ void PowerModeChanged(object sender,PowerModeChangedEventArgs args){
+  if(args.Mode!=PowerModes.Resume||closed)return;
+  Dispatcher.BeginInvoke(new Action(delegate{if(!closed)osNotifications.HandleSystemResume("power resume");}));
+ }
+ void SessionSwitch(object sender,SessionSwitchEventArgs args){
+  if(closed)return;
+  if(args.Reason!=SessionSwitchReason.SessionUnlock&&args.Reason!=SessionSwitchReason.ConsoleConnect&&args.Reason!=SessionSwitchReason.RemoteConnect)return;
+  Dispatcher.BeginInvoke(new Action(delegate{if(!closed)osNotifications.HandleSystemResume("session switch "+args.Reason);}));
  }
  async void ActivateNotification(SystemNotification notification){
   if(notification==null)return;
@@ -335,6 +368,16 @@ public sealed class ControlWindow : Window {
    AppIcon=Icon as BitmapSource,
    Created=DateTimeOffset.Now
   };
+ }
+ // A sample in a language other than the target, so the translation is visible.
+ void ShowTranslationTest(){
+  if(IsPaused)return;
+  bool toEnglish=TranslationLanguages.Normalize(controller.Settings.TranslationLanguage)=="en";
+  var sample=CreateTestNotification();
+  if(toEnglish){sample.Title="翻訳のテスト";sample.Body="届いた通知を、設定した言語に翻訳して表示します。";}
+  else{sample.Title="Translation test";sample.Body="Incoming notifications are translated into the language you choose.";}
+  controller.ShowPreviewNotification(sample,false);
+  Report("翻訳を確認しています。訳文はカードに少し遅れて表示されます。");
  }
  void ShowTestNotification(){
   if(IsPaused)return;
@@ -502,6 +545,7 @@ public sealed class ControlWindow : Window {
    uiScale.Value=s.UiScalePercent;uiScaleValue.Text=s.UiScalePercent.ToString("0")+"%";
    themeMode.SelectedIndex=s.ThemeMode=="Light"?1:s.ThemeMode=="Dark"?2:0;language.SelectedIndex=s.Language=="English"?1:0;
    highContrast.IsChecked=s.HighContrast;
+   translationEnabled.IsChecked=s.TranslationEnabled;translationLanguage.SelectedIndex=TranslationLanguages.IndexOf(s.TranslationLanguage);translationLanguage.IsEnabled=s.TranslationEnabled;translationTest.IsEnabled=s.TranslationEnabled&&!IsPaused;
    preview.IsEnabled=!IsPaused&&s.SoundKind!=SoundKind.None;fileName.Text=UiLocalization.Translate(s.SoundKind==SoundKind.File?(string.IsNullOrEmpty(s.SoundPath)?"WAV を選び直してください":Path.GetFileName(s.SoundPath)):s.SoundKind==SoundKind.Standard?"やわらかなチャイム":"音を鳴らしません",CurrentLanguage);fileName.ToolTip=s.SoundKind==SoundKind.File?s.SoundPath:null;
    RefreshHistoryControls();
   }finally{syncing=false;}

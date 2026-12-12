@@ -11,6 +11,10 @@ public sealed class SystemNotification {
  public string LaunchArguments {get;set;}
   public string ActivationType {get;set;}
   public string ProtocolTargetPfn {get;set;}
+  // Filled in asynchronously by INotificationTranslator; the original Title/Body stay untouched for history and activation.
+  public string TranslatedTitle {get;set;}public string TranslatedBody {get;set;}public string TranslatedTo {get;set;}
+  public bool ShowTranslation {get;set;}public string TranslationLabel {get;set;}
+  internal string TranslationPending {get;set;}
 }
 public sealed class NotificationFeed {
  readonly int capacity;readonly Queue<SystemNotification> pending=new Queue<SystemNotification>();HashSet<uint> known=new HashSet<uint>();bool baselined;

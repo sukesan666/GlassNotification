@@ -45,8 +45,8 @@ struct ListenerContext {
  std::map<uint32_t,std::pair<int64_t,Windows::ApplicationModel::AppInfo>> sourceCache;
  DWORD thread=GetCurrentThreadId();
  UserNotificationListener listener{nullptr};
- IAsyncOperation<UserNotificationListenerAccessStatus> access{nullptr};
- IAsyncOperation<Collections::IVectorView<UserNotification>> read{nullptr};
+ IAsyncOperation<UserNotificationListenerAccessStatus> access{nullptr};ULONGLONG accessStarted{};
+ IAsyncOperation<Collections::IVectorView<UserNotification>> read{nullptr};ULONGLONG readStarted{};
  Collections::IVectorView<UserNotification> snapshot{nullptr};ULONGLONG logoDeadline{};
  std::map<std::wstring,std::unique_ptr<AppLogo>> logos;
  std::wstring json;
@@ -82,15 +82,23 @@ API NotificationsCreate(void** result){if(!result)return E_POINTER;*result=nullp
  uint32_t length=0;if(GetCurrentPackageFullName(&length,nullptr)==APPMODEL_ERROR_NO_PACKAGE)return HRESULT_FROM_WIN32(APPMODEL_ERROR_NO_PACKAGE);
  auto c=std::make_unique<ListenerContext>();c->listener=UserNotificationListener::Current();*result=c.release();return S_OK;
  }catch(...){return to_hresult();}}
-API NotificationsAccess(void* p,int request,int* status){if(!status)return E_POINTER;try{auto& c=ctx(p);if(request){if(!c.access)c.access=c.listener.RequestAccessAsync();}
+API NotificationsAccess(void* p,int request,int* status){if(!status)return E_POINTER;try{auto& c=ctx(p);if(request){if(!c.access){c.access=c.listener.RequestAccessAsync();c.accessStarted=GetTickCount64();}}
+ if(c.access&&c.access.Status()==AsyncStatus::Started&&GetTickCount64()-c.accessStarted>30000){try{c.access.Cancel();}catch(...){}c.access=nullptr;}
  if(c.access){if(c.access.Status()==AsyncStatus::Started){*status=-1;return S_OK;}*status=static_cast<int>(c.access.GetResults());c.access=nullptr;}
  else *status=static_cast<int>(c.listener.GetAccessStatus());return S_OK;}catch(...){return to_hresult();}}
 API NotificationsRead(void* p,int* ready,const wchar_t** json){if(!ready||!json)return E_POINTER;*ready=0;*json=nullptr;try{auto& c=ctx(p);
 
  if(c.listener.GetAccessStatus()!=UserNotificationListenerAccessStatus::Allowed)return E_ACCESSDENIED;
  if(!c.snapshot){
-  if(!c.read)c.read=c.listener.GetNotificationsAsync(NotificationKinds::Toast);
-  if(c.read.Status()==AsyncStatus::Started)return S_OK;
+  if(!c.read){c.read=c.listener.GetNotificationsAsync(NotificationKinds::Toast);c.readStarted=GetTickCount64();}
+  if(c.read.Status()==AsyncStatus::Started){
+   // A hung async read (sleep/WPN restart) would otherwise return
+   // ready=0 forever with no error. Time out so the caller resets us.
+   if(GetTickCount64()-c.readStarted<=10000)return S_OK;
+   try{c.read.Cancel();}catch(...){}
+   c.read=nullptr;
+   return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+  }
   c.snapshot=c.read.GetResults();c.read=nullptr;PrepareLogos(c);
  }
  bool waiting=false;

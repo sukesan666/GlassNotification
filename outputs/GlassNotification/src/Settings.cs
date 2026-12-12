@@ -29,19 +29,21 @@ public sealed class AppSettings {
  public double UiScalePercent {get;set;}
  public string ThemeMode {get;set;}
  public string Language {get;set;}
+ public bool TranslationEnabled {get;set;}
+ public string TranslationLanguage {get;set;}
  public int SettingsVersion {get;set;}
  [ScriptIgnore] public BackdropMode Mode {
   get {BackdropMode mode;return Enum.TryParse(Backdrop,true,out mode)&&Enum.IsDefined(typeof(BackdropMode),mode)?mode:BackdropMode.Off;}
   set {Backdrop=Enum.IsDefined(typeof(BackdropMode),value)?value.ToString():"Off";}
  }
- public AppSettings() { Width=360; Height=88; FontSize=13; Margin=20; MonitorId=""; SoundPath=""; GlassEffectEnabled=true;FontFamilyName=NotificationFonts.Default;RoundedCorners=true;CardColor=TextColor=TextOutlineColor=NotificationColors.Default;DisplaySeconds=4;ImageSize=56;ImagePosition="Right";StartWithWindows=false;StartMinimizedToTray=false;HighContrast=false;BackdropStrength=BackdropStrength.Standard;UiScalePercent=100;ThemeMode="System";Language="Japanese"; }
+ public AppSettings() { Width=360; Height=88; FontSize=13; Margin=20; MonitorId=""; SoundPath=""; GlassEffectEnabled=true;FontFamilyName=NotificationFonts.Default;RoundedCorners=true;CardColor=TextColor=TextOutlineColor=NotificationColors.Default;DisplaySeconds=4;ImageSize=56;ImagePosition="Right";StartWithWindows=false;StartMinimizedToTray=false;HighContrast=false;BackdropStrength=BackdropStrength.Standard;UiScalePercent=100;ThemeMode="System";Language="Japanese";TranslationEnabled=false;TranslationLanguage=TranslationLanguages.Default; }
  public AppSettings Copy() { return (AppSettings)MemberwiseClone(); }
  public static double Clamp(double v,double min,double max,double step) {
   if(double.IsNaN(v)||double.IsInfinity(v)) return min;
   return Math.Max(min,Math.Min(max,min+Math.Round((v-min)/step)*step));
  }
  public AppSettings Normalize() {
-  var s=Copy();s.Mode=s.Mode;s.SettingsVersion=10;s.FontFamilyName=NotificationFonts.Resolve(s.FontFamilyName);s.CardColor=NotificationColors.Normalize(s.CardColor);s.TextColor=NotificationColors.Normalize(s.TextColor);s.TextOutlineColor=NotificationColors.Normalize(s.TextOutlineColor);if(!Enum.IsDefined(typeof(BackdropStrength),s.BackdropStrength))s.BackdropStrength=BackdropStrength.Standard;s.UiScalePercent=Clamp(s.UiScalePercent,100,150,10);s.ThemeMode=NormalizeChoice(s.ThemeMode,"System","System","Light","Dark");s.Language=NormalizeChoice(s.Language,"Japanese","Japanese","English");s.Width=Clamp(s.Width,280,600,10); s.Height=Clamp(s.Height,88,240,4);
+  var s=Copy();s.Mode=s.Mode;s.SettingsVersion=10;s.FontFamilyName=NotificationFonts.Resolve(s.FontFamilyName);s.CardColor=NotificationColors.Normalize(s.CardColor);s.TextColor=NotificationColors.Normalize(s.TextColor);s.TextOutlineColor=NotificationColors.Normalize(s.TextOutlineColor);if(!Enum.IsDefined(typeof(BackdropStrength),s.BackdropStrength))s.BackdropStrength=BackdropStrength.Standard;s.UiScalePercent=Clamp(s.UiScalePercent,100,150,10);s.ThemeMode=NormalizeChoice(s.ThemeMode,"System","System","Light","Dark");s.Language=NormalizeChoice(s.Language,"Japanese","Japanese","English");s.TranslationLanguage=TranslationLanguages.Normalize(s.TranslationLanguage);s.Width=Clamp(s.Width,280,600,10); s.Height=Clamp(s.Height,88,240,4);
   s.DisplaySeconds=double.IsNaN(s.DisplaySeconds)||double.IsInfinity(s.DisplaySeconds)?4:Clamp(s.DisplaySeconds,1,60,1);
   s.ImageSize=double.IsNaN(s.ImageSize)||double.IsInfinity(s.ImageSize)?56:Clamp(s.ImageSize,24,128,4);
   s.ImagePosition=NormalizeChoice(s.ImagePosition,"Right","Right","Left");

@@ -57,6 +57,10 @@ public static class UiLocalization {
   {"許可","Allow"},{"ブロック","Block"},{"許可を保存しました： ","Allowed and saved: "},{"ブロックを保存しました： ","Blocked and saved: "},
   {"受信を開始すると、見つかった通知元がここに表示されます。","Discovered notification sources will appear here after receiving starts."},
   {"通知元ごとに表示を許可またはブロックできます。","Allow or block cards for each notification source."},
+  {"通知の翻訳","Notification translation"},{"通知のタイトルと本文を翻訳して表示する","Translate notification titles and text"},{"翻訳先の言語","Translate to"},
+  {"オンにすると、通知のタイトルと本文が翻訳のためにGoogle翻訳へ送信されます。翻訳先と同じ言語の通知はそのまま表示します。","When on, notification titles and text are sent to Google Translate. Notifications already in the target language are shown as is."},
+  {"翻訳を試す","Try translation"},{"翻訳を確認しています。訳文はカードに少し遅れて表示されます。","Checking translation. The translated text appears on the card shortly."},
+  {"通知を翻訳できませんでした。ネットワーク接続を確認してください。","Could not translate the notification. Check your network connection. "},
   {"通知を表示","Show notifications"},{"WAV を選び直してください","Choose a WAV file again"},{"やわらかなチャイム","Soft chime"},{"音を鳴らしません","No sound"},
   {"PCM WAV（最大5秒・8/16bit・8〜48kHz）","PCM WAV (up to 5 seconds, 8/16-bit, 8–48 kHz)"},
   {"システムに合わせる","Follow system"},{"ライト","Light"},{"ダーク","Dark"},{"日本語","Japanese"},{"English","English"},
@@ -142,6 +146,10 @@ public static class UiLocalization {
   {"Chromeの通知設定を完全に元に戻すには、通知アクセスの許可を手動で解除してください。","To restore all Chrome notification settings, revoke notification access manually."},
   {"通知アクセスを確認しています。","Checking notification access."},
   {"連動中に問題が発生したため停止しました。","Stopped because a problem occurred during integration."},
+  {"連動中に問題が発生したため、自動で再開します。","A problem occurred during integration; restarting automatically."},
+  {"通知の連動に問題が発生したため、自動で再開します。","A problem occurred with notification integration; restarting automatically."},
+  {"通知の連動が復旧しました。","Notification integration recovered."},
+  {"通知アクセスが許可されていないため、自動で再開します。Chromeの「通知アクセス」設定を確認してください。","Notification access is not allowed; will retry automatically. Check Chrome's notification access setting."},
   {"Windowsの通知サービス準備を待っています…","Waiting for the Windows notification service…"},
   {"通知連動を再試行しています…","Retrying notification integration…"},
   {"Chromeに登録できませんでした","Could not register with Chrome"},
@@ -212,6 +220,8 @@ public static class UiLocalization {
   var text=current as TextBlock;
   if(text!=null&&!historyContent)text.Text=Translate(text.Text,language);
   var combo=current as ComboBox;
+  // Translation targets are shown in their own language (endonyms); translating the rendered item would also break its binding.
+  if(combo!=null&&combo.Name=="TranslationLanguage")return;
   if(combo!=null) {
    int selected=combo.SelectedIndex;
    var source=new[]{"BackdropMode","BackdropStrength","CardPosition","CardSound","UiScale","ThemeMode","ImagePosition"}.Contains(combo.Name)?combo.ItemsSource as IEnumerable<string>:null;

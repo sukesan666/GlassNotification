@@ -12,7 +12,8 @@ public static partial class Tests {
   public double CardHeightDip {get{return HeightDip;}}
   public double StackOffsetDip {get;private set;}
   public void SetStackOffset(double offsetDip){StackOffsetDip=offsetDip;}
-  public void SetNotification(SystemNotification value){Notification=value;}
+  public int SetCount;
+  public void SetNotification(SystemNotification value){Notification=value;SetCount++;}
   public void ShowCard(){Shows++;}public void ShowStaticCard(){StaticShows++;}public void HideCard(){Hides++;}public void FadeOut(Action completed){Fades++;completed();}
  }
  sealed class SoundLog : ISoundService {public int Plays,Stops,Disposals;public void Play(AppSettings s,Action<string> report){Plays++;}public void Stop(){Stops++;}public void Dispose(){Disposals++;}}

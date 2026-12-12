@@ -28,6 +28,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  IntPtr handle; MonitorInfo monitor; Rect pixels; AppSettings settings; DispatcherTimer animation; EventHandler renderFrame;
  readonly WindowBackdropService backdrop;HwndSource source;
  ICompositionSlide compositionSlide;Action compositionCompleted;bool compositionEntering;
+ Action pendingFadeCompleted;DispatcherTimer fadeWatchdog;
  static long nextCompositionToken;long compositionToken;bool compositionHandoffPending;
  internal Func<CompositionSlideRequest,ICompositionSlide> CompositionSlideFactory;
  DispatcherOperation contentRefresh;
@@ -84,7 +85,10 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  public void SetNotification(SystemNotification value){
   clickHandled=false;
   currentNotification=value;
-  appName.Text=value==null?"メッセージ":value.App;title.Text=value==null?"デザインの時間":value.Title;body.Text=value==null?"ちょっと気分のいい通知を、ここに。":value.Body;
+  bool translated=value!=null&&value.ShowTranslation&&value.TranslatedTo!=null;
+  appName.Text=value==null?"メッセージ":translated&&!string.IsNullOrEmpty(value.TranslationLabel)?value.App+" · "+value.TranslationLabel:value.App;
+  title.Text=value==null?"デザインの時間":translated?value.TranslatedTitle:value.Title;
+  body.Text=value==null?"ちょっと気分のいい通知を、ここに。":translated?value.TranslatedBody:value.Body;
   thumbnail.Source=value==null?null:(value.ContentImage??value.LogoImage??value.AppIcon);thumbnail.Visibility=thumbnail.Source==null?Visibility.Collapsed:Visibility.Visible;
   circleImage=value!=null&&value.ContentImage==null&&value.LogoImage!=null&&value.LogoCircle;
   ApplyImageCrop();
@@ -227,7 +231,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  public void ShowStaticCard() {
   FlushDeferred();
   clickHandled=false;
-  bool wasVisible=IsVisible;StopAnimation();surface.Opacity=1;
+  bool wasVisible=IsVisible;StopAnimation(true);surface.Opacity=1;
   if(!wasVisible){
    new WindowInteropHelper(this).EnsureHandle();
    Place();Show();NativeWindow.Alpha(handle,1);ApplyBackdrop();backdrop.Refresh();RefreshSurfaceContent();
@@ -238,7 +242,7 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
  public void ShowCard() {
   FlushDeferred();
   clickHandled=false;
-  bool wasVisible=IsVisible;StopAnimation();surface.Opacity=1;
+  bool wasVisible=IsVisible;StopAnimation(true);surface.Opacity=1;
   if(!wasVisible) {new WindowInteropHelper(this).EnsureHandle();NativeWindow.Place(handle,SlidePosition(pixels,AnimationScreen(),IsLeftCorner(),0,true,16*monitor.DpiScale));Show();NativeWindow.Alpha(handle,1);ApplyBackdrop();backdrop.Refresh();RefreshSurfaceContent();Animate(true,null);} else {
    Place();
    NativeWindow.Alpha(handle,1);
@@ -248,8 +252,41 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
    backdrop.SetContentOpacity(1);
   }
  }
- public void HideCard() {clickHandled=false;StopAnimation();surface.Opacity=1;if(handle!=IntPtr.Zero)NativeWindow.Alpha(handle,1);Hide();}
- public void FadeOut(Action completed) {clickHandled=true;StopAnimation();Animate(false,completed);}
+ public void HideCard() {clickHandled=false;StopAnimation(true);surface.Opacity=1;if(handle!=IntPtr.Zero)NativeWindow.Alpha(handle,1);Hide();}
+ public void FadeOut(Action completed) {
+  clickHandled=true;StopAnimation(true);
+  // The exit completion normally arrives from the native compositor host.
+  // If that message is lost (DWM restart, sleep, graphics reset), the card
+  // slot would stay occupied forever, so guarantee completion with a watchdog.
+  bool done=false;
+  Action once=delegate {
+   if(done)return;
+   done=true;
+   if(pendingFadeCompleted!=null)pendingFadeCompleted=null;
+   StopFadeWatchdog();
+   if(completed!=null)completed();
+  };
+  pendingFadeCompleted=once;
+  if(fadeWatchdog==null){
+   fadeWatchdog=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(1200)};
+   fadeWatchdog.Tick+=delegate {
+    StopFadeWatchdog();
+    if(pendingFadeCompleted==null)return;
+    DiagnosticLog.Write("fade-out watchdog fired; forcing card completion");
+    Hide();
+    CompletePendingFade();
+   };
+  }
+  fadeWatchdog.Stop();fadeWatchdog.Start();
+  Animate(false,once);
+ }
+ void StopFadeWatchdog(){if(fadeWatchdog!=null)fadeWatchdog.Stop();}
+ void CompletePendingFade(){
+  var pending=pendingFadeCompleted;
+  pendingFadeCompleted=null;
+  StopFadeWatchdog();
+  if(pending!=null)pending();
+ }
  void Animate(bool entering,Action completed) {
   double seconds=entering?EntryDurationSeconds:ExitDurationSeconds;
   surface.Opacity=1;backdrop.SetContentOpacity(1);
@@ -323,13 +360,19 @@ public sealed class NotificationWindow : Window,INotificationView,IStaticNotific
    session.Dispose();if(completed!=null)completed();
   }));
  }
- void StopAnimation() {
+ void StopAnimation() {StopAnimation(false);}
+ // completePendingFade is for superseding show/hide calls: the pending exit
+ // callback must still run exactly once so the controller frees the slot.
+ // Internal animation-path transitions pass false because completion is
+ // handed to the next path (or invoked by the caller right after).
+ void StopAnimation(bool completePendingFade) {
   compositionToken=0;compositionHandoffPending=false;
   if(renderFrame!=null){CompositionTarget.Rendering-=renderFrame;renderFrame=null;}
   if(animation!=null){animation.Stop();animation=null;}
   if(compositionSlide!=null){var old=compositionSlide;compositionSlide=null;compositionCompleted=null;try{if(handle!=IntPtr.Zero&&IsVisible)NativeWindow.Place(handle,old.CurrentBounds);}finally{old.Dispose();}}
+  if(completePendingFade)CompletePendingFade();
  }
- protected override void OnClosed(EventArgs e) {StopAnimation();if(contentRefresh!=null){contentRefresh.Abort();contentRefresh=null;}backdrop.Dispose();if(source!=null){source.RemoveHook(Hook);source=null;}handle=IntPtr.Zero;BackdropChanged=null;NotificationClicked=null;base.OnClosed(e);}
+ protected override void OnClosed(EventArgs e) {StopAnimation(true);if(contentRefresh!=null){contentRefresh.Abort();contentRefresh=null;}backdrop.Dispose();if(source!=null){source.RemoveHook(Hook);source=null;}handle=IntPtr.Zero;BackdropChanged=null;NotificationClicked=null;base.OnClosed(e);}
  public void SavePreview(string path) {
   FlushDeferred();RefreshSurfaceContent();var bmp=new RenderTargetBitmap((int)Math.Ceiling(Width*2),(int)Math.Ceiling(Height*2),192,192,PixelFormats.Pbgra32);bmp.Render(surface);
   var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(path))encoder.Save(stream);
