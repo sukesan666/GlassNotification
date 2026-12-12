@@ -4,10 +4,10 @@ Windowsの通知を、すりガラス風のカードで表示するWindows 11向
 
 ## ダウンロードとインストール
 
-配布版は **[1.7.0.20](https://github.com/sukesan666/GlassNotification/releases/tag/v1.7.0.20) / Windows 11 22H2以降 / x64** です。
+配布版は **[1.7.0.27](https://github.com/sukesan666/GlassNotification/releases/tag/v1.7.0.27) / Windows 11 22H2以降 / x64** です。
 
-- [GlassNotification.OSLink.msix](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.20/GlassNotification.OSLink.msix) — アプリ本体と必要なランタイムを含むインストーラー
-- [GlassNotification.OSLink.cer](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.20/GlassNotification.OSLink.cer) — 初回インストール用の公開証明書
+- [GlassNotification.OSLink.msix](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.27/GlassNotification.OSLink.msix) — アプリ本体と必要なランタイムを含むインストーラー
+- [GlassNotification.OSLink.cer](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.27/GlassNotification.OSLink.cer) — 初回インストール用の公開証明書
 - [インストール手順](dist/インストール手順.md) — 証明書の登録、更新、アンインストール
 
 上のリンクからMSIXとCERをダウンロードし、同じフォルダーへ置いてください。MSIXを使う場合、EXEを別途ダウンロードする必要はありません。
@@ -59,10 +59,10 @@ GlassNotification is a Windows 11 app that displays Windows notifications as fro
 
 ## Download and Installation
 
-The current release is **[1.7.0.20](https://github.com/sukesan666/GlassNotification/releases/tag/v1.7.0.20) / Windows 11 version 22H2 or later / x64**.
+The current release is **[1.7.0.27](https://github.com/sukesan666/GlassNotification/releases/tag/v1.7.0.27) / Windows 11 version 22H2 or later / x64**.
 
-- [GlassNotification.OSLink.msix](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.20/GlassNotification.OSLink.msix) — Installer containing the app and required runtimes
-- [GlassNotification.OSLink.cer](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.20/GlassNotification.OSLink.cer) — Public certificate required for the initial installation
+- [GlassNotification.OSLink.msix](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.27/GlassNotification.OSLink.msix) — Installer containing the app and required runtimes
+- [GlassNotification.OSLink.cer](https://github.com/sukesan666/GlassNotification/releases/download/v1.7.0.27/GlassNotification.OSLink.cer) — Public certificate required for the initial installation
 - [Installation instructions (Japanese)](dist/インストール手順.md) — Certificate setup, updates, and uninstallation
 
 Download the MSIX and CER files from the links above and place them in the same folder. If you use the MSIX, you do not need to download the EXE separately.
