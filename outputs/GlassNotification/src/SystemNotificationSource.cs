@@ -3,17 +3,28 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 namespace Glass {
-public sealed class SystemNotificationSource : IDisposable {
+internal interface ISystemNotificationSource : IDisposable {
+ event Action ImagesReady;
+ int Access(bool request);
+ IList<SystemNotification> Read();
+ void RemoveNotification(uint id);
+ void Subscribe(IntPtr hwnd,uint message);
+ void CaptureImages(IEnumerable<SystemNotification> arriving,IEnumerable<SystemNotification> pending,SystemNotification waiting);
+ void RetainImages(IEnumerable<SystemNotification> pending,SystemNotification waiting);
+ bool TryAttachImages(SystemNotification notification);
+ void Reset();
+}
+public sealed class SystemNotificationSource : ISystemNotificationSource,IDisposable {
  IntPtr context;bool disposed;
  readonly NotificationAppIcons icons=new NotificationAppIcons();
  readonly NotificationImageCapture images;
- internal event Action ImagesReady;
+ public event Action ImagesReady;
  public SystemNotificationSource(){
   images=new NotificationImageCapture(new NotificationImageResolver(new WpnDatabasePayloadSource()),delegate{var h=ImagesReady;if(h!=null)h();});
  }
- internal void CaptureImages(IEnumerable<SystemNotification> arriving,IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Begin(arriving,pending,waiting);}
- internal void RetainImages(IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Retain(pending,waiting);}
- internal bool TryAttachImages(SystemNotification notification){
+ public void CaptureImages(IEnumerable<SystemNotification> arriving,IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Begin(arriving,pending,waiting);}
+ public void RetainImages(IEnumerable<SystemNotification> pending,SystemNotification waiting){images.Retain(pending,waiting);}
+ public bool TryAttachImages(SystemNotification notification){
   if(notification!=null&&notification.AppIcon==null)notification.AppIcon=icons.Get(notification.SenderId);
   return images.TryApply(notification);
  }

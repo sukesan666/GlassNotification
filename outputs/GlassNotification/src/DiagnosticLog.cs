@@ -7,7 +7,8 @@ namespace Glass {
 public static class DiagnosticLog {
  static readonly object gate=new object();
  const long MaxBytes=256*1024;
- static string LogPath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GlassNotification.OSLink","diagnostic.log");}}
+ internal static string OverridePath;
+ static string LogPath {get{string custom=OverridePath;return !string.IsNullOrEmpty(custom)?custom:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GlassNotification.OSLink","diagnostic.log");}}
  public static void Write(string message){
   try{
    lock(gate){

@@ -159,6 +159,7 @@ public sealed class ControlWindow : Window {
   historyStatus=new TextBlock {FontSize=11,Foreground=Brush("#748194"),Margin=new Thickness(0,4,0,0)}; historyPanel.Children.Add(historyStatus);
   osNotifications.NotificationArrived+=RecordNotification;
   osNotifications.IntegrationNotice+=delegate(string text){try{trayIcon.ShowBalloonTip(5000,"Glass Notification",text,Forms.ToolTipIcon.Info);}catch{}};
+  osNotifications.SelfRestartRequested+=delegate{if(closed||!IsChromeLinkedExecutable())return;App.RestartRequested=true;Dispatcher.BeginInvoke(new Action(Close));};
   trayMenu=new Forms.ContextMenuStrip();
   trayOpen=new Forms.ToolStripMenuItem("開く");trayMenu.Items.Add(trayOpen);trayOpen.Click+=delegate {Dispatcher.BeginInvoke(new Action(RestoreFromTray));};
   trayPause=new Forms.ToolStripMenuItem("一時停止");trayMenu.Items.Add(trayPause);trayPause.Click+=delegate {Dispatcher.BeginInvoke(new Action(delegate {SetPaused(true);}));};

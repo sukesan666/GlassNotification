@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -9,6 +10,7 @@ namespace Glass {
 public static class App {
  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
  const int AnyProcess=-1;
+ internal static bool RestartRequested;
  // One instance per executable path, so separate builds and the Chrome-linked executable can still run side by side.
  internal static string InstanceName(string executablePath) {
   using(var sha=SHA1.Create()) {
@@ -18,7 +20,10 @@ public static class App {
  }
  [STAThread] public static int Main(string[] args) {
   try {
+   RestartRequested=false;
    string name=InstanceName(System.Reflection.Assembly.GetEntryAssembly().Location);
+   int exitCode;
+   bool relaunch=false;
    using(var showRequest=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\"+name+".Show"))
    using(var instance=new Mutex(false,"Local\\"+name)) {
     bool first;
@@ -28,8 +33,15 @@ public static class App {
     try{first=instance.WaitOne(0);}
     catch(AbandonedMutexException){first=true;}
     if(!first) {AllowSetForegroundWindow(AnyProcess);showRequest.Set();return 0;}
-    return Run(showRequest);
+    exitCode=Run(showRequest);
+    relaunch=RestartRequested;
    }
+   if(relaunch){
+    RestartRequested=false;
+    try{Process.Start(OsNotificationPanel.LinkedAppStartInfo(SystemNotificationSource.RegisteredAppId(),AppDomain.CurrentDomain.BaseDirectory));}
+    catch(Exception ex){DiagnosticLog.Write("self-restart launch failed: "+ex.GetType().Name+": "+ex.Message);}
+   }
+   return exitCode;
   }catch(Exception e){MessageBox.Show("起動できませんでした。\n"+e.Message,"Glass Notification",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
  }
  static int Run(EventWaitHandle showRequest) {
